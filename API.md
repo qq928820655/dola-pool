@@ -12,6 +12,8 @@ dola-pool 把 Dola（dola.com）与豆包（doubao.com）账号组成号池，�
 | OpenAPI 描述 | `https://your-domain/openapi.json`：与 `/docs` 同源，可导入 Apifox、Postman 等工具 |
 | 服务版本 | `GET /health` 返回的 `version` 字段 |
 | 管理面板 | `https://your-domain/` |
+| 上游项目 | https://github.com/Roins-hub/dola-pool |
+| 本服务镜像 | https://github.com/qq928820655/dola-pool |
 
 `/docs` 与 `/openapi.json` 只列调用方使用的接口；管理面板接口不在其中，见附录 A。
 
