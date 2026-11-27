@@ -166,10 +166,17 @@ def _load_state(state_file: Path) -> dict[str, Any]:
 
 
 def _looks_like_proxy_block(exc: Exception) -> bool:
-    """异常是不是「代理出口把 CDN 拦了」这类和图片上传有关的问题。"""
+    """异常是不是「代理出口把 CDN 拦了」这类和图片上传有关的问题。
+
+    除了 403 / tunnel 失败，代理或 CDN 的 TLS 抖动同样表现为
+    ``Max retries exceeded`` / ``SSLError`` / ``ProxyError``，这些也归入可直连重试的一类。
+    """
     text = ("%s: %s" % (type(exc).__name__, exc)).lower()
     return any(k in text for k in (
         "proxy", "tunnel connection failed", "403", "connecttimeout",
+        "max retries exceeded", "sslerror", "ssl:", "proxyerror",
+        "newconnectionerror", "connection aborted", "connection reset",
+        "remotedisconnected", "read timed out", "connect timeout",
     ))
 
 
