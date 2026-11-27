@@ -829,14 +829,15 @@ input[type=checkbox]:active{transform:scale(.88)}
 }
 @media (max-width:640px){
   main{padding:14px 14px 78px}
-  #tab-dash>.card{padding:16px}
-  .page-title{font-size:20px;line-height:28px}
+  #tab-dash>.card{padding:14px}
+  #tab-dash>.card h3{font-size:15px;line-height:22px;margin-bottom:12px}
+  .page-title{font-size:18px;line-height:24px}
   .toolbar{gap:10px}
   .toolbar>div{width:100%}
   .toolbar input[type=search]{flex:1 1 100%;width:100%!important}
   .toolbar .btn,.toolbar select{flex:1 1 auto}
-  .stat{padding:14px 16px}
-  .stat .v{font-size:22px;line-height:28px}
+  .stat{padding:12px 14px}
+  .stat .v{font-size:20px;line-height:26px}
   .cards{grid-template-columns:repeat(3,1fr)}
   .stat:nth-child(3){border-left:1px solid var(--border)}
   .stat.s4{grid-column:1/-1;border-left:0;border-top:1px solid var(--border)}
@@ -864,35 +865,44 @@ input[type=checkbox]:active{transform:scale(.88)}
   #proxiesTable th:nth-child(10),#proxiesTable td:nth-child(10){display:none}
   #proxiesTable th,#proxiesTable td{white-space:normal;word-break:break-word;padding:8px 6px}
   /* mobile cards: every table column is expanded here */
-  .acc-card,.tk-card,.vd-card,.pool-card{border:1px solid var(--border);border-radius:10px;background:var(--surface);
-    padding:12px;margin-bottom:10px}
+  .acc-card,.tk-card,.vd-card,.pool-card{border:1px solid var(--border);border-radius:9px;background:var(--surface);
+    padding:10px 11px;margin-bottom:8px}
   .acc-card.sel,.tk-card.sel,.vd-card.sel{border-color:var(--accent);background:var(--accent-soft)}
-  .mcard-head{display:flex;align-items:flex-start;gap:10px}
-  .mcard-head>input[type=checkbox]{margin-top:3px;flex:none}
+  .mcard-head{display:flex;align-items:flex-start;gap:8px}
+  .mcard-head>input[type=checkbox]{margin-top:2px;flex:none}
   .mcard-title{flex:1;min-width:0}
-  .mcard-name{font-weight:600;font-size:14px;word-break:break-all}
-  .mcard-sub{font-size:12.5px;color:var(--muted);word-break:break-all}
-  .mcard-side{display:flex;flex-direction:column;align-items:flex-end;gap:6px;flex:none}
-  .mcard-kv{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:10px;font-size:12.5px;color:var(--muted)}
-  .mcard-kv>div{display:flex;gap:6px;align-items:baseline;min-width:0}
+  .mcard-name{font-weight:600;font-size:13px;line-height:18px;word-break:break-all}
+  .mcard-sub{font-size:11.5px;line-height:16px;color:var(--muted);word-break:break-all}
+  .mcard-side{display:flex;flex-direction:row;align-items:center;justify-content:flex-end;gap:6px;flex-wrap:wrap;flex:none}
+  /* 键值区按两列排：同一行的字段左右对齐，宽字段跨整行 */
+  .mcard-kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(146px,1fr));gap:3px 12px;
+    margin-top:7px;font-size:11.5px;line-height:16px;color:var(--muted)}
+  .mcard-kv>div{display:flex;gap:5px;align-items:baseline;min-width:0}
   .mcard-kv b{color:var(--text);font-weight:600;word-break:break-all}
-  .mcard-kv .wide{flex:1 1 100%}
-  .mcard-note{margin-top:8px;font-size:12.5px;color:var(--muted);word-break:break-word}
-  .mcard-err{margin-top:8px;font-size:12.5px;color:var(--negative);word-break:break-word}
-  .mcard-prompt{margin-top:8px;font-size:13px;line-height:1.5;color:var(--text);display:-webkit-box;
+  .mcard-kv .wide{grid-column:1/-1}
+  .mcard-note{margin-top:6px;font-size:11.5px;line-height:16px;color:var(--muted);word-break:break-word}
+  .mcard-err{margin-top:6px;font-size:11.5px;line-height:16px;color:var(--negative);word-break:break-word}
+  .mcard-prompt{margin-top:6px;font-size:12.5px;line-height:1.5;color:var(--text);display:-webkit-box;
     -webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;cursor:pointer}
-  .mcard-thumbs{display:flex;align-items:center;gap:6px;margin-top:8px}
-  .mcard-ops{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
-  .mcard-ops .btn{flex:none;height:30px;padding:0 10px;font-size:12.5px}
-  .mcard-ops .btn-danger{margin-left:auto}
-  .mcard-line{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:10px;font-size:12.5px;color:var(--muted)}
+  .mcard-thumbs{display:flex;align-items:center;gap:6px;margin-top:6px}
+  /* 操作按钮统一左对齐、同高、按内容换行；删除不再单独甩到右侧 */
+  .mcard-ops{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+  .mcard-ops .btn{flex:0 1 auto;height:29px;padding:0 10px;font-size:12px;white-space:nowrap}
+  .mcard-ops .video-wrap{display:contents}
+  .mcard-line{display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-top:7px;font-size:11.5px;line-height:16px;color:var(--muted)}
   .mcard-line>b{color:var(--text);font-weight:600;min-width:0;word-break:break-all}
   .mcard-line .push{margin-left:auto}
   .mcard-line .sep{color:var(--control-hi)}
-  .mcard-line .proxy-pick{max-width:150px;height:26px;padding:0 8px;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .mcard-line .badge{height:20px;font-size:11.5px}
-  .pool-card .mcard-head{align-items:center}
-  .empty-cards{color:var(--muted);font-size:13px;padding:18px 0;text-align:center}
+  .mcard-line .proxy-pick{max-width:130px;height:24px;padding:0 7px;font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .mcard-line .badge{height:19px;font-size:11px}
+  /* 号池卡片：最近使用 / 启用 / 满额 收进标题行，额度与累计出片同一行 */
+  .pool-card .mcard-head{align-items:flex-start;flex-wrap:wrap;row-gap:2px}
+  .pool-card .mcard-title{flex:0 0 auto;min-width:0}
+  .pool-card .mcard-side{justify-content:flex-start;gap:8px;margin-left:0}
+  .pool-card .mcard-sub{margin-top:2px}
+  .mcard-last{font-size:11.5px;line-height:16px;color:var(--muted);white-space:nowrap}
+  .mcard-last b{color:var(--text);font-weight:600}
+  .empty-cards{color:var(--muted);font-size:12.5px;padding:16px 0;text-align:center}
 }
 </style>
 </head>
@@ -2564,15 +2574,18 @@ function renderPoolCards(list){
   if(!list.length)return '<div class="empty-cards">暂无账号</div>';
   return list.map(a=>'<div class="pool-card">'
     +'<div class="mcard-head">'
-    +'<div class="mcard-title"><div class="mcard-name" translate="no">'+esc(a.name)+'</div>'
-    +'<div class="mcard-sub">'+accLabel(a)+'</div></div>'
+    +'<div class="mcard-title"><div class="mcard-name" translate="no">'+esc(a.name)+'</div></div>'
+    +'<div class="mcard-side">'
+    +'<span class="mcard-last">最近使用 <b>'+fmt(a.last_used_at)+'</b></span>'
     +`<label class="sw"><input type="checkbox" ${a.scheduling?'checked':''} onchange="setSched('${a.name}',this.checked)"><i></i></label>`
+    +groupBadgeOnly(a)
     +'</div>'
+    +'</div>'
+    +'<div class="mcard-sub">'+accLabel(a)+'</div>'
     +'<div class="mcard-kv">'
-    +'<div class="wide"><span>额度</span><b>'+quotaCell(a,true)+'</b></div>'
+    +'<div><span>额度</span><b>'+quotaShort(a)+'</b>'
+      +(a.site!=='doubao'&&a.credit_balance!=null?'<span class="tiny">上游余额 '+a.credit_balance+'</span>':'')+'</div>'
     +'<div><span>累计出片</span><b>'+(a.completed_total||0)+'</b></div>'
-    +'<div><span>最近使用</span><b>'+fmt(a.last_used_at)+'</b></div>'
-    +'<div><span>组</span><b>'+groupBadge(a)+'</b></div>'
     +'</div>'
     +(a.note?'<div class="mcard-note">'+noteCell(a)+'</div>':'')
     +'</div>').join('');
@@ -2671,6 +2684,12 @@ function groupBadge(a){
   return '<span class="badge '+(GROUP_STYLE[g]||'b-gray')+'" title="'+esc(a.group_reason||g)+'">'+esc(g)+'</span>'
     +(a.group_reason?'<div class="tiny">'+esc(a.group_reason)+'</div>':'');
 }
+/** 移动端卡片只显示分组徽标本身，原因放进 title，避免长句（如「豆包号，今日已出 N 条」）撑破标题行 */
+function groupBadgeOnly(a){
+  const g=a.group||'';
+  if(!g)return '<span class="tiny">—</span>';
+  return '<span class="badge '+(GROUP_STYLE[g]||'b-gray')+'" title="'+esc(a.group_reason||g)+'">'+esc(g)+'</span>';
+}
 function renderGroupBar(d,container,jump){
   const g=d.groups||{};
   const n=k=>g[k]||0;
@@ -2704,7 +2723,7 @@ function egressLabel(e,accs){
   const host=e.replace(/^[a-z0-9]+:\/\//i,'').replace(/#.*$/,'');
   return noTr((names.length?names.join(' / ')+' · ':'')+host);
 }
-/** 账号页提示：哪些出口正被上游限流（710022002）、哪些出口挂的号太多。 */
+/** 账号页提示：哪些出口正被上游限流（710022002）。 */
 function renderEgressWarn(a){
   const box=q('#egressWarn');if(!box)return;
   const accs=a.accounts||[];
@@ -2712,34 +2731,7 @@ function renderEgressWarn(a){
     '<div class="ew ew-red">⏳ 出口 <b>'+egressLabel(t.egress,accs)+'</b> 被上游限流（710022002 访问频繁），'
     +t.accounts.length+' 个号暂停派发和探测，约 '+fmtDur(t.remaining)+' 后自动恢复'
     +(t.streak>1?'（连续第 '+t.streak+' 次，退避时间已加倍）':'')+'</div>');
-  const warn=a.egress_share_warn||0;
-  const shared=[];
-  if(warn>0){
-    const groups={};
-    accs.forEach(x=>{if(!x.scheduling)return;const e=x.effective_egress||'direct';(groups[e]=groups[e]||[]).push(x.name);});
-    Object.entries(groups).filter(([,l])=>l.length>warn).sort((x,y)=>y[1].length-x[1].length).forEach(([e,l])=>{
-      shared.push({n:l.length,e});
-    });
-  }
-  // 出口共用提醒可能有几十条：折叠成一行汇总，点开才看明细；红色的「正在被限流」照常全部显示
-  if(shared.length){
-    const total=shared.reduce((s,x)=>s+x.n,0);
-    const open=egressWarnOpen();
-    lines.push('<details class="ew ew-yellow" '+(open?'open':'')+' ontoggle="egressWarnToggle(this)">'
-      +'<summary style="cursor:pointer">'+shared.length+' 个出口挂的号太多（共 '+total+' 个号，建议每个出口不超过 '+warn
-      +' 个）。同一出口的号越多越容易被上游判「访问频繁」(710022002)，请给账号绑定更多不同 IP 的代理。'
-      +'<span class="tiny">（点击'+(open?'收起':'展开明细')+'）</span></summary>'
-      +'<div style="margin-top:6px;line-height:1.8">'
-      +shared.map(x=>'· '+x.n+' 个号共用出口 <b>'+egressLabel(x.e,accs)+'</b>'
-        +(x.e==='direct'?'（服务器直连，不在日本/韩国时必须配代理）':'')).join('<br>')
-      +'</div></details>');
-  }
   box.innerHTML=lines.join('');
-}
-function egressWarnOpen(){try{return localStorage.getItem('egressWarnOpen')==='1';}catch(e){return false;}}
-function egressWarnToggle(el){
-  try{localStorage.setItem('egressWarnOpen',el.open?'1':'0');}catch(e){}
-  const hint=el.querySelector('summary .tiny');if(hint)hint.textContent='（点击'+(el.open?'收起':'展开明细')+'）';
 }
 function setGroupFilter(key){groupFilterVal=key;accPage=1;renderAccounts();}
 function setGroupFilterGo(key){groupFilterVal=key;accPage=1;switchTab('accounts');}
@@ -2920,7 +2912,7 @@ function accountCard(x,jb){
   const hasRun=!!run&&run.indexOf('—')<0;
   const kind=x.site==='doubao'?({work:'工作号',personal:'个人号'}[x.doubao_account_type]||'待识别'):'';
   const wm=(x.site==='doubao'&&x.no_watermark!=null)?(x.no_watermark?'无水印':'⚠ 未关水印'):'';
-  const sub=[x.email?esc(x.email):'未录入邮箱',kind,wm].filter(Boolean).join(' · ');
+  const sub=[x.email?noTr(x.email):'未录入邮箱',kind,wm].filter(Boolean).join(' · ');
   const proxy='<span class="push">代理出口</span>'
     +`<button class="btn proxy-pick" onclick="openSetAccountProxy('${x.name}','${x.proxy_id||''}')">${x.proxy_name?noTr(x.proxy_name):'默认'}</button>`;
   const ipLine=(x.proxy_mode||x.exit_ip)
@@ -2944,8 +2936,10 @@ function accountCard(x,jb){
     +`<input type="checkbox" data-name="${esc(x.name)}" ${selAccounts.has(x.name)?'checked':''} onchange="toggleSel('${x.name}',this.checked)">`
     +'<div class="mcard-title"><div class="mcard-name" translate="no">'+srcCompact(x)+' '+esc(x.name)+'</div>'
     +'<div class="mcard-sub">'+sub+'</div></div>'
-    +'<div class="mcard-side">'+groupBadge(x)
-    +`<label class="sw"><input type="checkbox" ${x.scheduling?'checked':''} onchange="setSched('${x.name}',this.checked)"><i></i></label></div>`
+    +'<div class="mcard-side">'
+    +`<label class="sw"><input type="checkbox" ${x.scheduling?'checked':''} onchange="setSched('${x.name}',this.checked)"><i></i></label>`
+    +groupBadgeOnly(x)
+    +'</div>'
     +'</div>'
     +'<div class="mcard-line"><span>额度</span><b>'+quotaShort(x)+'</b>'+proxy+'</div>'
     +'<div class="mcard-line"><span>最近使用</span><b>'+fmt(x.last_used_at)+'</b><span class="sep">·</span><span>创建</span><b>'+fmt(x.created_at)+'</b></div>'

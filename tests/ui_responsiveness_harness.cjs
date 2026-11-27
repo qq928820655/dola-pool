@@ -12,7 +12,9 @@ const requests = [];
 const timers = [];
 const ctx = vm.createContext({
   console, localStorage:{getItem:()=>'',setItem(){}},
-  document:{querySelector:node,getElementById:id=>node('#'+id),querySelectorAll:()=>[]},
+  window:{innerWidth:1500,addEventListener(){}},
+  document:{querySelector:node,getElementById:id=>node('#'+id),querySelectorAll:()=>[],
+    addEventListener(){},body:{classList:{add(){},remove(){},toggle(){}}}},
   setInterval(){},clearInterval(){},setTimeout:fn=>{timers.push(fn);return timers.length;},clearTimeout(){},
   fetch:(path,options)=>new Promise((resolve,reject)=>requests.push({path,options,resolve,reject})),
   alert(){},confirm:()=>true,
