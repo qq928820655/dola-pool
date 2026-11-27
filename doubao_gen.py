@@ -37,7 +37,7 @@ from pure_api_gen import (
     PureApiError, PureLoginExpired,
     UnsupportedDurationError, _emit_note_text, _emit_upstream_note, _load_state,
     _media_duration, _progress_heartbeat, _timeout_for_upstream_wait,
-    _wait_seconds_from_texts, clip_is_short,
+    _wait_seconds_from_texts, _looks_like_proxy_block, clip_is_short,
 )
 
 log = logging.getLogger("dola.doubao")
@@ -119,6 +119,50 @@ def _session(dp, state_file, proxy: str):
     except Exception as exc:
         session.close()
         raise PureApiError(f"豆包{stage}失败（{type(exc).__name__}），尚未提交生成") from None
+
+
+def _upload_references(dp, session, ctx, headers, paths, *, state_file) -> list[dict[str, Any]]:
+    """把本地参考图逐张上传；代理出口连不上字节 CDN 时，用直连会话重传一次。
+
+    与 dola 的 ``pure_api_gen._upload_reference_images`` 同构：只有上传这一段换出口，
+    生成仍旧走账号自己的代理。第 2 张上传失败不会让前一张白传——回退成功就继续传完。
+    """
+    imgs = dp.normalize_image_paths(paths) if paths else []
+    uploaded: list[dict[str, Any]] = []
+    fallback = None
+    try:
+        for idx, img in enumerate(imgs, 1):
+            try:
+                if fallback is not None:
+                    info = dp.upload_image(fallback[0], fallback[1], fallback[2], img)
+                else:
+                    info = dp.upload_image(session, ctx, headers, img)
+            except Exception as exc:  # noqa: BLE001
+                if (fallback is not None or not config.REFERENCE_UPLOAD_DIRECT_FALLBACK
+                        or not _looks_like_proxy_block(exc)):
+                    raise PureApiError(
+                        f"参考图上传失败（{idx}/{len(imgs)} {img.name}）: {redact_error(exc, limit=200)}"
+                    ) from None
+                log.warning("豆包参考图走代理上传失败，改用直连重试（%s）: %s",
+                            type(exc).__name__, redact_error(exc, limit=160))
+                try:
+                    fallback = _session(dp, state_file, "")
+                except Exception as exc2:  # noqa: BLE001
+                    raise PureApiError(
+                        f"参考图上传失败（{idx}/{len(imgs)} {img.name}）: "
+                        f"直连会话建立失败（{redact_error(exc2, limit=160)}）"
+                    ) from None
+                try:
+                    info = dp.upload_image(fallback[0], fallback[1], fallback[2], img)
+                except Exception as exc2:  # noqa: BLE001
+                    raise PureApiError(
+                        f"参考图直连上传也失败（{idx}/{len(imgs)} {img.name}）: {redact_error(exc2, limit=200)}"
+                    ) from None
+            uploaded.append(info)
+        return uploaded
+    finally:
+        if fallback is not None:
+            fallback[0].close()
 
 
 # ---------------------------------------------------------------- 会话解析
@@ -752,12 +796,8 @@ def generate_doubao_video(
                  doubao_site.PC_VERSION, bool(proxy))
         # 水印是按号的设置，出片时生效：提交前确认这个号已关（没关就替它关）
         no_watermark = ensure_no_watermark(dp, session, ctx, account)
-        images: list[dict[str, Any]] = []
-        for path in (dp.normalize_image_paths(reference_image_paths) if reference_image_paths else []):
-            try:
-                images.append(dp.upload_image(session, ctx, headers, path))
-            except Exception as exc:  # noqa: BLE001
-                raise PureApiError(f"参考图上传失败（{path.name}）: {redact_error(exc, limit=200)}") from None
+        images = _upload_references(dp, session, ctx, headers, reference_image_paths or [],
+                                    state_file=state_file)
         log.info("doubao references account=%s requested=%s uploaded=%s", account,
                  len(reference_image_paths or []), len(images))
         _emit_note_text(on_poll, f"豆包：准备提交视频创作，参考图 {len(images)} 张")
