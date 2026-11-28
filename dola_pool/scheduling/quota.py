@@ -1,10 +1,21 @@
 """计算派单所需额度、实际计费点数以及额度日边界。"""
+import math
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 import config
 from dola_pool.generation import sites
+
+
+def doubao_credit_cost(kind: str, duration: int) -> int:
+    """豆包额度单位：5 秒为 1 个额度。
+
+    个人号：ceil(时长 / 5)，5s=1、10s=2、15s=3（每天 10 个单位）。
+    工作号：同口径但封顶 2 —— 实测一次生成 10s 或 15s 都只扣 2 个额度（每周 2 个单位）。
+    """
+    units = max(1, math.ceil(max(5, int(duration or 5)) / 5))
+    return min(units, 2) if kind == "work" else units
 
 
 def duration_cost(model: str, duration: int = 0) -> int:
@@ -15,7 +26,8 @@ def duration_cost(model: str, duration: int = 0) -> int:
     认不出的模型一律按 2.0 计（宁可少派，也不要拿号去白撞额度）。
     """
     if sites.is_doubao_model(model):
-        return 1        # 豆包不按点数扣：每条记 1（真实额度看上游话术）
+        # 豆包按 5 秒额度单位记账（个人号口径）；工作号封顶 2，由调用方按账号类型换算
+        return doubao_credit_cost("personal", duration)
     m = (model or "").lower().replace("_", "-")
     if "2.5" in m or "2-5" in m:
         version = "seedance-2.5"
@@ -82,6 +94,18 @@ def usage_day() -> str:
     「本地还有额度、上游已经用完」。上游回执里的「今日剩余 N 个」会实时回写校正。
     """
     return quota_day_anchor().date().isoformat()
+
+
+def usage_day_start_ts(day: str) -> float:
+    """usage_day() 字符串（当地日期）→ 该额度日起点时间戳（当地 LIMIT_RESET_HOUR:00）。"""
+    d = date.fromisoformat(day)
+    return datetime(d.year, d.month, d.day, config.LIMIT_RESET_HOUR, tzinfo=_reset_tz()).timestamp()
+
+
+def doubao_week_start_day() -> str:
+    """豆包工作号「一周」滚动窗口的起始额度日（含今天共 DOUBAO_WEEK_DAYS 天）。"""
+    anchor = quota_day_anchor() - timedelta(days=max(1, config.DOUBAO_WEEK_DAYS) - 1)
+    return anchor.date().isoformat()
 
 
 def reset_clock_text() -> str:

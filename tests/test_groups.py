@@ -93,3 +93,42 @@ def test_group_order_covers_all_buttons():
     assert set(bp.GROUP_ORDER) == {
         bp.GROUP_FULL, bp.GROUP_HALF, bp.GROUP_COOLING, bp.GROUP_BUSY,
         bp.GROUP_RISK, bp.GROUP_PENDING, bp.GROUP_ABNORMAL}
+
+
+def test_doubao_personal_uses_the_daily_credit_limit():
+    ready = acct(10, site=bp.sites.DOUBAO, doubao_account_type="personal", limit=10, used_today=0)
+    assert group(ready) == bp.GROUP_FULL
+    assert "今日已用 0/10 个 5 秒额度" in bp.group_of(ready, NOW)[1]
+    used = acct(0, site=bp.sites.DOUBAO, doubao_account_type="personal", limit=10, used_today=10)
+    assert group(used) == bp.GROUP_COOLING
+    assert "今日额度已用完（10 个 5 秒额度）" in bp.group_of(used, NOW)[1]
+
+
+def test_doubao_work_is_weekly_and_cools_when_credits_are_gone():
+    ready = acct(2, site=bp.sites.DOUBAO, doubao_account_type="work", limit=2,
+                 used_today=0, work_blocked_until=0)
+    assert group(ready) == bp.GROUP_FULL
+    assert "本周可用 2/2 个 5 秒额度" in bp.group_of(ready, NOW)[1]
+    blocked = acct(0, site=bp.sites.DOUBAO, doubao_account_type="work", limit=2,
+                   used_today=2, work_blocked_until=NOW + 7 * 86400)
+    assert group(blocked) == bp.GROUP_COOLING
+    assert "工作号本周额度已用完" in bp.group_of(blocked, NOW)[1]
+
+
+def test_doubao_all_locked_reports_weekly_work_cooldown():
+    rows = [{"name": "w1", "site": bp.sites.DOUBAO, "scheduling": True, "tier": "",
+             "doubao_account_type": "work", "work_blocked_until": NOW + 3600,
+             "rate_limited_until": 0, "quota_blocked_until": 0, "abnormal_until": 0}]
+    message = bp.doubao_all_locked(rows, "doubao-seedance-2.0-mini", False, NOW)
+    assert "工作号本周额度已用完" in message
+
+
+def test_doubao_credit_cost_by_5_second_units():
+    # 个人号：5s=1、10s=2、15s=3
+    assert bp.doubao_credit_cost("personal", 5) == 1
+    assert bp.doubao_credit_cost("personal", 10) == 2
+    assert bp.doubao_credit_cost("personal", 15) == 3
+    # 工作号：10s/15s 都封顶 2（钻空子）
+    assert bp.doubao_credit_cost("work", 5) == 1
+    assert bp.doubao_credit_cost("work", 10) == 2
+    assert bp.doubao_credit_cost("work", 15) == 2

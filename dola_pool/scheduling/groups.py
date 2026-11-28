@@ -1,10 +1,17 @@
 """账号分组和面板状态判断。"""
+import time
+
 import config
 from dola_pool.generation import sites
 from dola_pool.scheduling.quota import reset_clock_text
 
 
 DAILY_LIMIT = config.DAILY_LIMIT
+
+
+def _beijing_clock(ts: float) -> str:
+    """面板 / 报错里显示的恢复时刻（北京时间）。"""
+    return time.strftime("%m-%d %H:%M", time.gmtime(ts + 8 * 3600)) + "（北京时间）"
 
 
 # ===== 账号分组（2026-09-23 大迭代）=====
@@ -56,12 +63,18 @@ def group_of(a: dict, now: float, *, busy: bool = False,
         balance = a.get("credit_balance")
         detail = f"（今日剩余 {balance}）" if balance is not None else ""
         return GROUP_COOLING, f"上游报额度不足{detail}"
+    if a.get("site") == sites.DOUBAO and str(a.get("doubao_account_type") or "") == "work":
+        # 工作号按滚动一周累计额度：每周 2 个 5 秒额度，5s 记 1、10s/15s 封顶记 2
+        until = float(a.get("work_blocked_until") or 0)
+        if until > now:
+            return GROUP_COOLING, "工作号本周额度已用完，冷却到 " + _beijing_clock(until)
+        return GROUP_FULL, f"工作号本周可用 {remaining}/{limit} 个 5 秒额度"
     if a.get("site") == sites.DOUBAO:
-        # 豆包号不报剩余条数：额度用完由上游话术判（进上面的冷却），这里不按点数分组
+        # 豆包个人号：每天 10 个 5 秒额度；额度用完由上游话术判（进上面的冷却）
         if remaining <= 0:
-            return GROUP_COOLING, f"今日已派满 {limit} 条（DOUBAO_DAILY_LIMIT）"
+            return GROUP_COOLING, f"今日额度已用完（{limit} 个 5 秒额度）"
         tier = {"member": "会员", "free": "免费号"}.get(str(a.get("tier") or ""), "")
-        return GROUP_FULL, f"豆包{tier}号，今日已出 {int(a.get('used_today') or 0)} 条"
+        return GROUP_FULL, f"豆包{tier}号，今日已用 {int(a.get('used_today') or 0)}/{limit} 个 5 秒额度"
     if remaining <= 1:
         return GROUP_COOLING, f"剩余 {remaining} 点（{reset_clock_text()}重置）"
     if remaining < limit:

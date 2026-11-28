@@ -36,6 +36,9 @@ from dola_pool.network.proxy_1024 import parse_white_api
 DB_PATH = Path(config.POOL_DB_PATH if hasattr(config, "POOL_DB_PATH") else "pool_usage.db")
 
 PROXY_MODES = ("static", "dynamic", "extract")
+# 账号显式直连：account_proxy.proxy_id 存这个哨兵，proxy_url_for 返回空、不走 DOLA_PROXY。
+DIRECT_ID = "direct"
+DIRECT_NAME = "直连"
 # username 的拼装模板；{user} = 记录里的基础用户名，{session} = 本次 sticky session
 DEFAULT_SESSION_TEMPLATE = "{user}-{session}"
 
@@ -435,9 +438,18 @@ def delete_proxy(proxy_id: str):
 
 
 def get_account_proxy(account: str) -> dict | None:
-    """返回账号绑定的代理（含密码）；未绑定返回 None。"""
+    """返回账号绑定的代理（含密码）；未绑定返回 None；显式直连返回 direct 占位。"""
     conn = _connect()
     try:
+        binding = conn.execute(
+            "SELECT proxy_id FROM account_proxy WHERE account=?", (account,)
+        ).fetchone()
+        if not binding:
+            return None
+        if binding["proxy_id"] == DIRECT_ID:
+            return {"id": DIRECT_ID, "name": DIRECT_NAME, "mode": "direct",
+                    "protocol": "", "host": "", "port": 0, "username": "",
+                    "password": "", "remark": "不走代理，直接用服务器出口", "enabled": 1}
         row = conn.execute(
             """SELECT p.* FROM account_proxy ap
                JOIN proxies p ON p.id = ap.proxy_id
@@ -449,14 +461,26 @@ def get_account_proxy(account: str) -> dict | None:
         conn.close()
 
 
+def is_direct(account: str) -> bool:
+    """账号是否被显式设为直连（区别于「没绑定、回落到默认代理」）。"""
+    conn = _connect()
+    try:
+        row = conn.execute(
+            "SELECT proxy_id FROM account_proxy WHERE account=?", (account,)
+        ).fetchone()
+        return bool(row and row["proxy_id"] == DIRECT_ID)
+    finally:
+        conn.close()
+
+
 def binding_disabled(account: str) -> bool:
     """绑了代理但代理已停用。和「没绑定」不同：这种号不能悄悄改走默认代理或直连。"""
     conn = _connect()
     try:
         return conn.execute(
             """SELECT 1 FROM account_proxy ap LEFT JOIN proxies p ON p.id = ap.proxy_id
-               WHERE ap.account=? AND COALESCE(p.enabled, 0)<>1""",
-            (account,),
+               WHERE ap.account=? AND ap.proxy_id<>? AND COALESCE(p.enabled, 0)<>1""",
+            (account, DIRECT_ID),
         ).fetchone() is not None
     finally:
         conn.close()
@@ -489,7 +513,14 @@ def rename_account(old: str, new: str) -> None:
 def set_account_proxy(account: str, proxy_id: str | None):
     conn = _connect()
     try:
-        if proxy_id:
+        if proxy_id == DIRECT_ID:
+            conn.execute(
+                """INSERT INTO account_proxy(account, proxy_id) VALUES (?,?)
+                   ON CONFLICT(account) DO UPDATE SET proxy_id=excluded.proxy_id""",
+                (account, DIRECT_ID),
+            )
+            conn.execute("DELETE FROM proxy_sessions WHERE account=?", (account,))
+        elif proxy_id:
             row = conn.execute(
                 "SELECT id FROM proxies WHERE id=?", (proxy_id,)
             ).fetchone()
@@ -741,6 +772,8 @@ def proxy_url_for(account: str, *, rotate: bool = False) -> str:
     info = get_account_proxy(account)
     if not info:
         return config.PROXY or ""
+    if info.get("mode") == "direct":
+        return ""
     mode = info.get("mode") or "static"
     if mode == "extract":
         node = _ensure_node(account, info, rotate=rotate)
@@ -780,6 +813,8 @@ def egress_key_for(account: str) -> str:
     info = get_account_proxy(account)
     if not info:
         return _egress_of_url(config.PROXY or "")
+    if info.get("mode") == "direct":
+        return "direct"
     mode = info.get("mode") or "static"
     if mode == "extract":
         node = _ensure_node(account, info)

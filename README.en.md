@@ -187,7 +187,7 @@ Images take about 20 seconds, at 2K.
 <details>
 <summary><b>Doubao details</b> (quota, watermark, paid confirmation, membership detection)</summary>
 
-- **Quota**: Doubao does not publish its daily free quota and never reports what is left. The multipliers above are quoted from the Doubao page. The panel shows "N made today", and `DOUBAO_DAILY_LIMIT` is only a safety cap.
+- **Quota**: Doubao quota is counted in 5-second "credit units". A personal account gets 10 units per day (= 10 × 5 s or 5 × 10 s, 50 s total): 5 s = 1, 10 s = 2, 15 s = 3 (`DOUBAO_DAILY_LIMIT` defaults to 10). A work account gets 2 units over a rolling 7-day window (`DOUBAO_WEEKLY_LIMIT` defaults to 2): 5 s = 1, while a single 10 s or 15 s generation is capped at 2 units (upstream only charges 2). The panel shows "X/2 units available this week" or the recovery time. Upstream "quota used up" still locks the account for the day.
 - **Paid confirmation**: when the free quota runs out, Doubao asks whether to use paid quota. With `DOUBAO_ALLOW_PAID=1` (default) the pool confirms; with `0` it switches accounts.
 - **Material authorization card**: with reference images, Doubao may show a card stating that all uploaded material is fully authorized. With `DOUBAO_CONFIRM_MATERIAL_AUTH=1` (default) the pool confirms it once, the same way as the web "确认生成" button, and the pool operator takes on that authorization commitment; with `0` the task ends before generation as 「素材授权待确认」.
 - **Membership detection**: when a free account requests 2.0 / 2.5, Doubao offers Mini instead. The pool **never accepts**: it marks the account as free and re-dispatches to a paid account.
@@ -235,6 +235,8 @@ Set these in `dola.env` (one-command install), `.env`, or the environment. The f
 | `DOLA_PROXY` | `http://127.0.0.1:7890` | Default proxy for dola.com; empty = direct. Accounts can have their own proxy |
 | `DOLA_PUBLIC_BASE` | `http://127.0.0.1:8000` | Public address used to build `video_url` |
 | `DOLA_DAILY_LIMIT` | `4` | Daily quota points per dola account |
+| `DOUBAO_DAILY_LIMIT` | `10` | 5-second credit units per Doubao personal account per day (5 s = 1, 10 s = 2, 15 s = 3) |
+| `DOUBAO_WEEKLY_LIMIT` | `2` | 5-second credit units per Doubao work account per rolling week (10 s / 15 s capped at 2) |
 | `DOLA_LIMIT_RESET_TZ` / `_HOUR` | `UTC` / `0` | When the daily quota resets |
 | `DOLA_TASK_DEADLINE` | `600` | Seconds a task may try after getting an account |
 | `DOLA_WORK_RETRY_SECONDS` | `1800` | Retry window in seconds for Work-mode jobs (15 s and 30 s on 2.0); each failed attempt costs 2 to 4 minutes, so it is longer than the task deadline |
