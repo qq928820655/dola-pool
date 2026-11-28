@@ -524,9 +524,15 @@ DOUBAO_ALLOW_PAID = os.getenv("DOUBAO_ALLOW_PAID", "1") == "1"
 # 1 = 按网页点按钮的方式确认一次后继续生成；0 = 不确认，任务在生成前以「素材授权待确认」结束。
 # 开启即表示由号池使用方承担素材授权承诺（豆包按钮的含义）。
 DOUBAO_CONFIRM_MATERIAL_AUTH = os.getenv("DOUBAO_CONFIRM_MATERIAL_AUTH", "1") == "1"
-# 豆包号每天最多派几条（本地记账口径，每条记 1）。豆包不报剩余条数，真实额度以上游话术为准
-# （额度用完 / 免费用完且不走付费 → 当天不再派），这个数只是兜底上限。
-DOUBAO_DAILY_LIMIT = max(1, int(os.getenv("DOUBAO_DAILY_LIMIT", "999")))
+# 豆包额度以 5 秒为 1 个「额度单位」记账：个人号每天 10 个单位（= 10×5s 或 5×10s，共 50 秒），
+# 一条 5s 记 1、10s 记 2、15s 记 3。工作号按周记，见 DOUBAO_WEEKLY_LIMIT。
+# 上游话术报额度用完时仍会提前锁当天。
+DOUBAO_DAILY_LIMIT = max(1, int(os.getenv("DOUBAO_DAILY_LIMIT", "10")))
+# 豆包工作号每周额度单位数（5 秒为 1 单位）：默认 2。按滚动 7 天累计，
+# 一条 5s 记 1；10s / 15s 都封顶记 2（实测一次生成 10 或 15 秒都只扣 2 个额度）。
+DOUBAO_WEEKLY_LIMIT = max(1, int(os.getenv("DOUBAO_WEEKLY_LIMIT", "2")))
+# 豆包工作号「一周」按滚动多少天累计（默认 7 天，与冷却一周一致）。
+DOUBAO_WEEK_DAYS = max(1, int(os.getenv("DOUBAO_WEEK_DAYS", "7")))
 # 豆包「AI 生成水印管理 → 图片、视频」是**按号**的设置，默认有「豆包AI生成」明水印。1 = 探测 / 出片前
 # 发现没关就用豆包官方设置接口替这个号关掉（和在网页里点「无水印」一样）；0 = 不动，只在面板上提示。
 # 注意：关掉明水印后，视频公开发布时要由发布方自行标注「AI 生成」（豆包设置页里的法规说明）。

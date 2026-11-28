@@ -19,6 +19,8 @@ def account_proxy_url(account):
     disabled or unusable never falls back: the same login would show up from another address.
     """
     info = proxy_store.get_account_proxy(account) if account else None
+    if info and info.get('mode') == 'direct':
+        return None
     if config.ISOLATE_SHARED_EGRESS and account and not info and proxy_store.binding_disabled(account):
         raise RuntimeError('账号绑定的代理已停用，禁止直连')
     url = proxy_store.account_proxy_url(account) if account else config.PROXY
@@ -45,10 +47,13 @@ def http_proxy(account):
 
 def browser_proxy(account):
     """Route for a CloakBrowser launch: the bound proxy only, or the default route when nothing is bound."""
+    info = proxy_store.get_account_proxy(account)
+    if info and info.get('mode') == 'direct':
+        return None
     if proxy_store.binding_disabled(account):
         raise RuntimeError('账号绑定的代理已停用，禁止直连')
     proxy = http_proxy(account)
-    if not proxy and proxy_store.get_account_proxy(account):
+    if not proxy and info:
         raise RuntimeError('账号代理不可用，禁止直连')
     return proxy
 

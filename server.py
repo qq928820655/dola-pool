@@ -3549,7 +3549,8 @@ async def admin_batch_proxy(body: BatchProxyBody,
     names = _clean_batch_names(body.names)
     if not names:
         raise HTTPException(400, "请先勾选账号")
-    if body.proxy_id and body.proxy_id not in {p["id"] for p in list_proxies()}:
+    if (body.proxy_id and body.proxy_id != "direct"
+            and body.proxy_id not in {p["id"] for p in list_proxies()}):
         raise HTTPException(400, "代理不存在")
     busy = {acc["name"] for acc in pool.list_accounts() if acc.get("busy")}
     updated: list[str] = []

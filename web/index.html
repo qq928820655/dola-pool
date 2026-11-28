@@ -2182,6 +2182,26 @@ function egressLabel(e,accs){
   const host=e.replace(/^[a-z0-9]+:\/\//i,'').replace(/#.*$/,'');
   return noTr((names.length?names.join(' / ')+' · ':'')+host);
 }
+/** 代理下拉选项：名称 + 具体节点（静态/隧道给 host:port，节点池标注来源），方便分辨是哪条线路。 */
+function proxyLabel(p){
+  if(p.mode==='extract')return p.name+'（节点池'+(p.extract_url?' · 提取链接':' · 粘贴节点')+'）';
+  const addr=p.host?`${p.protocol}://${p.host}:${p.port}`:'';
+  return p.name+(addr?`（${addr}）`:'')+(p.is_dynamic?' · 隧道':'');
+}
+function proxyModeLabel(m){return ({direct:'直连',static:'静态',dynamic:'动态',extract:'节点池'}[m]||m||'—');}
+/** 代理地址显示：去掉用户名密码与 #session，只留 scheme://host:port。 */
+function proxyAddr(u){return (u||'').replace(/^([a-z0-9]+:\/\/)[^@/]*@/i,'$1').replace(/#.*$/,'');}
+/** 账号当前出口节点（去掉凭据与 #session/#node 后缀）。 */
+function egressShort(x){
+  if(x.proxy_mode==='direct')return '直连';
+  return (x.effective_egress||'').replace(/^[a-z0-9]+:\/\//i,'').replace(/#.*$/,'');
+}
+function proxyTitle(x){
+  if(x.proxy_mode==='direct')return '直连（不走代理，使用服务器出口）';
+  if(!x.proxy_name)return '未绑定，使用默认代理 DOLA_PROXY';
+  const e=egressShort(x);
+  return x.proxy_name+(e?' · '+e:'');
+}
 /** 账号页提示：哪些出口正被上游限流（710022002）。 */
 function renderEgressWarn(a){
   const box=q('#egressWarn');if(!box)return;
@@ -2204,7 +2224,7 @@ function srcBadge(x){
   if(x.source==='apple')return '<span class="badge b-green">Apple 登录</span>';
   if(x.source==='login')return '<span class="badge b-green" title="Google 账号登录">账号登录</span>';
   if(x.site==='doubao'){
-    const kind={work:'工作号',personal:'个人号'}[x.doubao_account_type]||'待识别';
+    const kind={work:'工作号',personal:'个人号'}[x.doubao_account_type]||'个人号';
     const tier={member:'会员',free:'免费号'}[x.tier]||'';
     const wm=x.no_watermark==null?'':(x.no_watermark
       ?'<div class="tiny" title="豆包「AI 生成水印管理」已设为无水印">无水印 ✓</div>'
@@ -2226,8 +2246,16 @@ function sameLoginNote(x){
 }
 /** 剩余额度列：dola 号按点数；豆包号不报剩余，只显示今天出了几条 */
 function quotaCell(x,unit){
-  if(x.site==='doubao')
-    return '<span class="tiny">今日已出 </span><b>'+(x.used_today||0)+'</b><span class="tiny"> 条（豆包按上游额度）</span>';
+  if(x.site==='doubao'){
+    if(x.doubao_account_type==='work'){
+      const limit=x.limit||2, rem=(x.remaining!=null?x.remaining:Math.max(0,limit-(x.used_today||0)));
+      return workUsed(x)
+        ? '<span class="tiny">本周额度已用完</span><div class="tiny">'+fmt(x.work_blocked_until)+' 恢复</div>'
+        : '<span class="tiny">本周可用 </span><b>'+rem+'</b><span class="tiny"> / '+limit+' 个 5 秒额度</span>';
+    }
+    const limit=x.limit||10;
+    return '<span class="tiny">今日已用 </span><b>'+(x.used_today||0)+'</b><span class="tiny"> / '+limit+' 个 5 秒额度</span>';
+  }
   return `<b>${x.remaining}</b> / ${x.limit}`+(unit?'<span class="tiny">（点数/上限）</span>':'')+
     (x.credit_balance==null?'':`<div class="tiny">上游余额 ${x.credit_balance}${x.credit_balance<2?'（已用完）':''}</div>`)+
     workQuotaLine(x);
@@ -2306,6 +2334,7 @@ function renderAccounts(){
     // 动态代理账号：显示当前出口 IP，并提供换IP/探测
     const ipInfo=x.proxy_mode||x.exit_ip
       ?`<div class="tiny">出口 ${x.exit_ip?esc(x.exit_ip):'未探测'}
+         ${egressShort(x)?esc(egressShort(x))+' ':''}
          ${x.proxy_mode==='dynamic'||x.proxy_mode==='extract'?`<a href="javascript:;" onclick="rotateIp('${x.name}')">换IP</a>`:''}
          <a href="javascript:;" onclick="probeIp('${x.name}')">探测</a></div>`
       :'';
@@ -2326,7 +2355,7 @@ function renderAccounts(){
       `<button class="btn" style="margin-right:6px" ${(pendingVerifications.has(x.name)||x.busy)?'disabled':''} onclick="verify('${x.name}',this)">${pendingVerifications.has(x.name)||x.operation==='verifying'?'验证中…':'验证'}</button>`+
       `<button class="btn" style="margin-right:6px" onclick="openTestGen('${x.name}')">测试生成</button>`+
       `<button class="btn" style="margin-right:6px" onclick="exportAccountCookies('${x.name}')">导出 Cookie</button>`+
-      `<button class="btn" style="margin-right:6px" onclick="openSetAccountProxy('${x.name}','${x.proxy_id||''}')">${x.proxy_name?noTr(x.proxy_name):'代理(默认)'}</button>`+
+      `<button class="btn" style="margin-right:6px" title="${esc(proxyTitle(x))}" onclick="openSetAccountProxy('${x.name}','${x.proxy_id||''}')">${x.proxy_name?noTr(x.proxy_name):'代理(默认)'}</button>`+
       ((x.group==='风控'||x.group==='待激活')
         ?`<button class="btn" style="margin-right:6px" title="发一句「你好」：Cloak 在独立浏览器探测，超时未确认不判风控" onclick="probeHello('${x.name}')">你好探测</button>`:'')+
       ((x.group==='风控'||x.group==='异常')
@@ -2364,18 +2393,24 @@ function srcCompact(x){
   return '';
 }
 function quotaShort(x){
-  return x.site==='doubao'?'今日已出 '+(x.used_today||0)+' 条':(x.remaining+' / '+x.limit);
+  if(x.site!=='doubao')return x.remaining+' / '+x.limit;
+  if(x.doubao_account_type==='work'){
+    const limit=x.limit||2, rem=(x.remaining!=null?x.remaining:Math.max(0,limit-(x.used_today||0)));
+    return workUsed(x)?'本周额度已用完':'本周可用 '+rem+'/'+limit+' 额度';
+  }
+  return '今日已用 '+(x.used_today||0)+'/'+(x.limit||10)+' 额度';
 }
 function accountCard(x,jb){
   const run=accountRunBadge(x,jb);
   const hasRun=!!run&&run.indexOf('—')<0;
-  const kind=x.site==='doubao'?({work:'工作号',personal:'个人号'}[x.doubao_account_type]||'待识别'):'';
+  const kind=x.site==='doubao'?({work:'工作号',personal:'个人号'}[x.doubao_account_type]||'个人号'):'';
   const wm=(x.site==='doubao'&&x.no_watermark!=null)?(x.no_watermark?'无水印':'⚠ 未关水印'):'';
   const sub=[x.email?noTr(x.email):'未录入邮箱',kind,wm].filter(Boolean).join(' · ');
   const proxy='<span class="push">代理出口</span>'
-    +`<button class="btn proxy-pick" onclick="openSetAccountProxy('${x.name}','${x.proxy_id||''}')">${x.proxy_name?noTr(x.proxy_name):'默认'}</button>`;
+    +`<button class="btn proxy-pick" title="${esc(proxyTitle(x))}" onclick="openSetAccountProxy('${x.name}','${x.proxy_id||''}')">${x.proxy_name?noTr(x.proxy_name):'默认'}</button>`;
   const ipLine=(x.proxy_mode||x.exit_ip)
     ?'<div class="mcard-line"><span>出口</span><b>'+(x.exit_ip?esc(x.exit_ip):'未探测')+'</b>'
+      +(egressShort(x)?'<span class="tiny">'+esc(egressShort(x))+'</span>':'')
       +(x.proxy_mode==='dynamic'||x.proxy_mode==='extract'
         ?`<button class="btn" style="height:24px;padding:0 8px;font-size:12px" onclick="rotateIp('${x.name}')">换IP</button>`:'')
       +`<button class="btn" style="height:24px;padding:0 8px;font-size:12px" onclick="probeIp('${x.name}')">探测</button></div>`
@@ -2885,11 +2920,13 @@ async function batchRecover(){
 async function openBatchProxy(){
   const list=[...selAccounts];
   if(!list.length)return alert('请先勾选账号');
-  try{const r=await api('/api/admin/proxies');proxyCache=r.proxies||[];}catch(e){return alert(dialogText`${e.message}`);}
-  const opts='<option value="">默认代理（DOLA_PROXY）</option>'+proxyCache.map(p=>
-    `<option translate="no" value="${esc(p.id)}">${esc(p.name)}（${esc(p.protocol)}://${esc(p.host)}:${p.port}）</option>`).join('');
+  let defProxy='';
+  try{const r=await api('/api/admin/proxies');proxyCache=r.proxies||[];defProxy=proxyAddr(r.default_proxy);}catch(e){return alert(dialogText`${e.message}`);}
+  const opts='<option value="direct">直连（不走代理，用服务器出口）</option>'
+    +`<option value="">默认代理${defProxy?'（'+esc(defProxy)+'）':'（DOLA_PROXY）'}</option>`+proxyCache.map(p=>
+    `<option translate="no" value="${esc(p.id)}">${esc(proxyLabel(p))}</option>`).join('');
   showDlg(`<h2>批量更改代理（${list.length} 个账号）</h2>
-    <p class="tiny">把勾选的账号统一绑定到指定代理；选“默认代理”则解除绑定、回落到环境变量默认代理。验证/出片/下载都按账号代理走。</p>
+    <p class="tiny">把勾选的账号统一绑定到指定代理；选「直连」不走代理，选「默认代理」解除绑定、回落到环境变量默认代理。验证/出片/下载都按账号代理走。</p>
     <select id="f_bproxy" style="width:100%;padding:8px 12px;border:1px solid var(--line);border-radius:8px;font-size:13px">${opts}</select>
     <div class="tiny" style="margin-top:8px;max-height:150px;overflow:auto">${list.map(noTr).join('、')}</div>
     <div class="row"><button class="btn" onclick="hide('dlg')">取消</button>
@@ -2931,12 +2968,22 @@ async function deleteSelectedAccounts(){
 }
 
 async function openSetAccountProxy(name,currentId){
-  try{const r=await api('/api/admin/proxies');proxyCache=r.proxies||[];}catch(e){return alert(dialogText`${e.message}`);}
-  const opts='<option value="">默认代理（DOLA_PROXY）</option>'+proxyCache.map(p=>
-    `<option translate="no" value="${esc(p.id)}" ${p.id===currentId?'selected':''}>${esc(p.name)}</option>`).join('');
+  let defProxy='';
+  try{const r=await api('/api/admin/proxies');proxyCache=r.proxies||[];defProxy=proxyAddr(r.default_proxy);}catch(e){return alert(dialogText`${e.message}`);}
+  const cur=allAccounts.find(x=>x.name===name)||{};
+  const known=currentId==='direct'||proxyCache.some(p=>p.id===currentId);
+  const opts='<option value="direct" '+(currentId==='direct'?'selected':'')+'>直连（不走代理，用服务器出口）</option>'
+    +`<option value="" ${!known?'selected':''}>默认代理${defProxy?'（'+esc(defProxy)+'）':'（DOLA_PROXY）'}</option>`
+    +proxyCache.map(p=>`<option translate="no" value="${esc(p.id)}" ${p.id===currentId?'selected':''}>${esc(proxyLabel(p))}</option>`).join('');
+  const now=(cur.proxy_mode||cur.exit_ip)
+    ?`<div class="tiny" style="margin-top:8px">当前出口：<b>${esc(cur.exit_ip||'未探测')}</b>`
+      +(cur.proxy_mode?' · '+esc(proxyModeLabel(cur.proxy_mode)):'')
+      +(egressShort(cur)?' · '+esc(egressShort(cur)):'')+'</div>'
+    :'';
   showDlg(`<h2>设置账号代理：${noTr(name)}</h2>
-    <p class="tiny">选择该账号验证/出片时使用的代理；留空则使用环境变量默认代理。</p>
+    <p class="tiny">选择该账号验证/出片时使用的代理。直连 = 不走代理；默认代理 = 未绑定、回落到环境变量 DOLA_PROXY。</p>
     <select id="f_proxy" style="width:100%;padding:8px 12px;border:1px solid var(--line);border-radius:8px;font-size:13px">${opts}</select>
+    ${now}
     <div class="row"><button class="btn" onclick="hide('dlg')">取消</button>
       <button class="btn btn-p" onclick="submitSetAccountProxy('${name}')">保存</button></div>`);
 }

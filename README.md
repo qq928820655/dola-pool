@@ -77,6 +77,8 @@ docker compose up -d
 
 dola.com 要求日本 / 韩国出口，服务器在大陆时必须配代理。静态 / 动态代理的配置与防风控建议见 [`PROXY.md`](PROXY.md)。
 
+账号可以单独绑定代理，也可以显式设为「直连」：直连的号不走 `DOLA_PROXY`，直接用服务器出口（豆包号常用）。面板的账号代理下拉同时显示每个代理的 `协议://host:port`，节点池 / 隧道会单独标注。
+
 ```bash
 git clone https://github.com/Roins-hub/dola-pool.git && cd dola-pool
 python -m venv .venv && source .venv/bin/activate     # Windows: .venv\Scripts\activate
@@ -188,7 +190,7 @@ curl -X POST https://your-domain/v1/images/edits -H "Authorization: Bearer sk-yo
 <details>
 <summary><b>豆包号的细节</b>（额度、水印、付费确认、会员识别）</summary>
 
-- **额度**：豆包不公开每日免费额度，回复里也不报剩余，上表的「倍数」是豆包页面的原话。面板显示「今日已出 N 条」，`DOUBAO_DAILY_LIMIT` 只是兜底上限。
+- **额度**：豆包额度以 5 秒为 1 个「额度单位」记账。个人号每天 10 个单位（= 10×5s 或 5×10s，共 50 秒）：5s 记 1、10s 记 2、15s 记 3（`DOUBAO_DAILY_LIMIT` 默认 10，可调）。工作号按滚动 7 天累计 2 个单位（`DOUBAO_WEEKLY_LIMIT` 默认 2）：5s 记 1，一次生成 10s 或 15s 都封顶记 2（实测只扣 2 个额度），面板显示「本周可用 X/2 个 5 秒额度 / 恢复时间」。上游回复「额度已用完」时仍会提前锁当天。
 - **工作号与个人号**：Cookie 导入和验证时识别账号类型；工作号使用独立浏览器及官方创意视频技能，个人号使用普通视频生成。工作号会先初始化新工作对话，在当前活动编辑器中选择官方技能，编辑器重绘时有限重试；等待真实发送请求后再进入出片等待。
 - **工作任务结果**：同时读取主会话与后台子任务。额度拒绝按上游给出的恢复时间暂停账号；成功以实际视频结果为准，工具卡片的完成文案只用于展示。
 - **付费确认**：免费额度用完时，豆包会问「本次将消耗付费额度，是否继续？」。`DOUBAO_ALLOW_PAID=1`（默认）时自动确认，设 `0` 则换号。
@@ -235,6 +237,8 @@ curl -X POST https://your-domain/v1/images/edits -H "Authorization: Bearer sk-yo
 | `DOLA_PROXY` | `http://127.0.0.1:7890` | 访问 dola.com 的默认出口代理；留空 = 直连。账号可以单独绑定代理 |
 | `DOLA_PUBLIC_BASE` | `http://127.0.0.1:8000` | 生成 `video_url` 用的对外地址 |
 | `DOLA_DAILY_LIMIT` | `4` | 每个 dola 号每天的额度点数 |
+| `DOUBAO_DAILY_LIMIT` | `10` | 每个豆包个人号每天的 5 秒额度单位数（5s=1、10s=2、15s=3） |
+| `DOUBAO_WEEKLY_LIMIT` | `2` | 每个豆包工作号滚动一周的 5 秒额度单位数（10s/15s 封顶记 2） |
 | `DOLA_LIMIT_RESET_TZ` / `_HOUR` | `UTC` / `0` | 每日额度重置时刻（UTC 0 点 = 北京 8 点） |
 | `DOLA_TASK_DEADLINE` | `600` | 取得账号后的尝试时间（秒） |
 | `DOLA_WORK_RETRY_SECONDS` | `1800` | 工作模式（2.0 的 15 / 30 秒）换号重试的时间窗口（秒）；每次发送前失败要 2～4 分钟，所以比上一项长 |
