@@ -120,7 +120,7 @@ def fake_pool():
     pool.semaphore = asyncio.Semaphore(1)
     pool.site_of = lambda _: "doubao"
     pool.execution_mode_for = lambda *args: "auto"
-    pool._duration_cost = lambda *args: 1
+    pool._duration_cost = lambda *args, **kwargs: 1
     pool._use_account = idle_account
     pool._note_upstream_failure = lambda *args: None
     async def fail(*args, **kwargs):

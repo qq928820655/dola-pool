@@ -6,6 +6,7 @@ v2：accounts_meta 元数据表（调度开关/备注/登录态缓存/风控冷�
 import asyncio
 from contextlib import asynccontextmanager
 import logging
+import math
 import shutil
 import sqlite3
 import re
@@ -115,12 +116,18 @@ def group_of(a: dict, now: float, *, busy: bool = False,
         balance = a.get("credit_balance")
         detail = f"（今日剩余 {balance}）" if balance is not None else ""
         return GROUP_COOLING, f"上游报额度不足{detail}"
+    if a.get("site") == sites.DOUBAO and str(a.get("doubao_account_type") or "") == "work":
+        # 工作号按滚动一周累计额度：每周 2 个 5 秒额度，5s 记 1、10s/15s 封顶记 2
+        until = float(a.get("work_blocked_until") or 0)
+        if until > now:
+            return GROUP_COOLING, "工作号本周额度已用完，冷却到 " + _beijing_clock(until)
+        return GROUP_FULL, f"工作号本周可用 {remaining}/{limit} 个 5 秒额度"
     if a.get("site") == sites.DOUBAO:
-        # 豆包号不报剩余条数：额度用完由上游话术判（进上面的冷却），这里不按点数分组
+        # 豆包个人号：每天 10 个 5 秒额度；额度用完由上游话术判（进上面的冷却）
         if remaining <= 0:
-            return GROUP_COOLING, f"今日已派满 {limit} 条（DOUBAO_DAILY_LIMIT）"
+            return GROUP_COOLING, f"今日额度已用完（{limit} 个 5 秒额度）"
         tier = {"member": "会员", "free": "免费号"}.get(str(a.get("tier") or ""), "")
-        return GROUP_FULL, f"豆包{tier}号，今日已出 {int(a.get('used_today') or 0)} 条"
+        return GROUP_FULL, f"豆包{tier}号，今日已用 {int(a.get('used_today') or 0)}/{limit} 个 5 秒额度"
     if remaining <= 1:
         return GROUP_COOLING, f"剩余 {remaining} 点（{reset_clock_text()}重置）"
     if remaining < limit:
@@ -186,6 +193,12 @@ def doubao_all_locked(rows: list[dict], model: str, member_only: bool, horizon: 
                 and looks_like_plan_unavailable(a.get("abnormal_reason") or "")):
             plans.append(f"{a['name']}（{a['abnormal_reason'][:180]}）")
             continue
+        if a.get("doubao_account_type") == "work":
+            work_until = float(a.get("work_blocked_until") or 0)
+            if work_until <= horizon:
+                return ""
+            locks.append(f"{a['name']}（工作号本周额度已用完，{_beijing_clock(work_until)}恢复）")
+            continue
         until = max(float(a.get("rate_limited_until") or 0), float(a.get("quota_blocked_until") or 0))
         if until <= horizon:
             return ""
@@ -198,6 +211,16 @@ def doubao_all_locked(rows: list[dict], model: str, member_only: bool, horizon: 
     return f"能出 {model} 的{who}额度都用完了：" + "；".join(locks) + "。尚未提交生成，未扣额度"
 
 
+def doubao_credit_cost(kind: str, duration: int) -> int:
+    """豆包额度单位：5 秒为 1 个额度。
+
+    个人号：ceil(时长 / 5)，5s=1、10s=2、15s=3（每天 10 个单位）。
+    工作号：同口径但封顶 2 —— 实测一次生成 10s 或 15s 都只扣 2 个额度（每周 2 个单位）。
+    """
+    units = max(1, math.ceil(max(5, int(duration or 5)) / 5))
+    return min(units, 2) if kind == "work" else units
+
+
 def duration_cost(model: str, duration: int = 0) -> int:
     """出一条视频上游要扣（报价）的点数：按「模型 + 时长」（2.1.9 起，见 config.credit_cost）。
 
@@ -206,7 +229,8 @@ def duration_cost(model: str, duration: int = 0) -> int:
     认不出的模型一律按 2.0 计（宁可少派，也不要拿号去白撞额度）。
     """
     if sites.is_doubao_model(model):
-        return 1        # 豆包不按点数扣：每条记 1（真实额度看上游话术）
+        # 豆包按 5 秒额度单位记账（个人号口径）；工作号封顶 2，由调用方按账号类型换算
+        return doubao_credit_cost("personal", duration)
     m = (model or "").lower().replace("_", "-")
     if "2.5" in m or "2-5" in m:
         version = "seedance-2.5"
@@ -303,6 +327,18 @@ def usage_day() -> str:
     「本地还有额度、上游已经用完」。上游回执里的「今日剩余 N 个」会实时回写校正。
     """
     return quota_day_anchor().date().isoformat()
+
+
+def usage_day_start_ts(day: str) -> float:
+    """usage_day() 字符串（当地日期）→ 该额度日起点时间戳（当地 LIMIT_RESET_HOUR:00）。"""
+    d = date.fromisoformat(day)
+    return datetime(d.year, d.month, d.day, config.LIMIT_RESET_HOUR, tzinfo=_reset_tz()).timestamp()
+
+
+def doubao_week_start_day() -> str:
+    """豆包工作号「一周」滚动窗口的起始额度日（含今天共 DOUBAO_WEEK_DAYS 天）。"""
+    anchor = quota_day_anchor() - timedelta(days=max(1, config.DOUBAO_WEEK_DAYS) - 1)
+    return anchor.date().isoformat()
 
 
 def reset_clock_text() -> str:
@@ -573,6 +609,24 @@ class BrowserPool:
         ).fetchone()
         return row[0] if row else 0
 
+    def used_week(self, account: str) -> int:
+        """豆包工作号近 DOUBAO_WEEK_DAYS 天累计额度单位（滚动窗口，按额度日记）。"""
+        row = self._conn.execute(
+            "SELECT COALESCE(SUM(used), 0) FROM usage WHERE account=? AND day>=?",
+            (account, doubao_week_start_day()),
+        ).fetchone()
+        return int(row[0] or 0) if row else 0
+
+    def _week_recover_at(self, account: str) -> float:
+        """工作号周额度用完后，最早一条用量滚出窗口的时间（= 窗口内最早额度日 + 7 天）。"""
+        row = self._conn.execute(
+            "SELECT MIN(day) FROM usage WHERE account=? AND day>=?",
+            (account, doubao_week_start_day()),
+        ).fetchone()
+        if not row or not row[0]:
+            return 0.0
+        return usage_day_start_ts(row[0]) + WORK_QUOTA_SECONDS
+
     def _claim(self, account: str, cost: int = 1):
         """按额度点数记账：出片/占额度事件扣除 cost 点（默认 1）。"""
         if cost <= 0:
@@ -601,14 +655,24 @@ class BrowserPool:
         self._claim(account, charge)
         return charge
 
-    def _duration_cost(self, model: str, duration: int = 0) -> int:
-        """单次出片消耗的点数：只看模型，不看时长（对齐 dola-pool-cookie）。
+    def _duration_cost(self, model: str, duration: int = 0, account: str | None = None) -> int:
+        """单次出片消耗的额度：豆包按账号类型换算（个人号 ceil(秒/5)，工作号封顶 2）。
 
         旧实现对白名单里查不到的 (模型, 时长) 组合默认返回 1 点，属于**少扣**：
         一旦放开任意时长，每个未登记时长都会被按 1 点记账，一个号一天能跑 4 条。
         duration 参数保留，仅为兼容既有调用方签名。
         """
+        if account and sites.is_doubao_model(model):
+            return doubao_credit_cost(self._account_kind(account), duration)
         return duration_cost(model, duration)
+
+    def _account_kind(self, account: str) -> str:
+        """账号类型：豆包号默认个人号（personal），工作号由探测/人工标记。"""
+        m = self._meta(account)
+        kind = (m["doubao_account_type"] if m else "") or ""
+        if self.site_of(account) == sites.DOUBAO and not kind:
+            kind = "personal"
+        return kind
 
     @staticmethod
     def _is_pair_job(duration) -> bool:
@@ -763,7 +827,7 @@ class BrowserPool:
             self._conn.execute(
                 "UPDATE accounts_meta SET work_blocked_until=?, work_block_reason=? "
                 "WHERE name=? AND COALESCE(work_blocked_until, 0) < ?",
-                (until, f"和 {account} 是同一个 Dola 账号（同邮箱），15 秒额度共用"[:300], twin, until))
+                (until, f"和 {account} 是同一个账号（同邮箱），15 秒额度共用"[:300], twin, until))
         self._work_suspect.pop(account, None)
         self._conn.commit()
 
@@ -984,12 +1048,27 @@ class BrowserPool:
         for a in self.accounts:
             m = self._meta(a)
             used = self.used_today(a)
+            used_w = used
             lock = self._locks.get(a)
             site = self.site_of(a)
-            limit = config.DOUBAO_DAILY_LIMIT if site == sites.DOUBAO else DAILY_LIMIT
+            kind = (m["doubao_account_type"] if m else "") or ""
+            if site == sites.DOUBAO and not kind:
+                kind = "personal"          # 默认个人号；工作号由探测结果标记
+            work_recover = 0.0
+            if site != sites.DOUBAO:
+                limit = DAILY_LIMIT
+            elif kind == "work":
+                # 工作号按滚动一周累计额度单位（5 秒为 1，10s/15s 封顶 2）
+                used_w = self.used_week(a)
+                used = used_w
+                limit = config.DOUBAO_WEEKLY_LIMIT
+                if used_w >= limit:
+                    work_recover = self._week_recover_at(a)
+            else:
+                limit = config.DOUBAO_DAILY_LIMIT
             out.append({
                 "site": site,
-                "doubao_account_type": m["doubao_account_type"] if m else "",
+                "doubao_account_type": kind,
                 "tier": (m["tier"] if m and "tier" in m.keys() else "") or "",
                 "no_watermark": (m["no_watermark"] if m and "no_watermark" in m.keys() else None),
                 "name": a,
@@ -1009,8 +1088,11 @@ class BrowserPool:
                 "quota_blocked_until": m["quota_blocked_until"] if m and m["quota_blocked_until"] else 0,
                 "quota_blocked": bool(m and m["quota_blocked_until"] > now),
                 "quota_reason": m["quota_reason"] if m else "",
-                "work_blocked_until": m["work_blocked_until"] if m and m["work_blocked_until"] else 0,
-                "work_block_reason": m["work_block_reason"] if m else "",
+                "work_blocked_until": max(float((m["work_blocked_until"] if m else 0) or 0), work_recover),
+                "work_block_reason": (
+                    f"工作号本周 {limit} 个 5 秒额度已用完"
+                    if work_recover and work_recover >= float((m["work_blocked_until"] if m else 0) or 0)
+                    else (m["work_block_reason"] if m else "")),
                 # 同一个邮箱加了两遍：同一个 Dola 用户，额度共用
                 "same_login": [n for n in by_email.get((m["email"] or "").strip().lower(), [])
                                if n != a and n in known] if m and m["email"] else [],
@@ -1027,6 +1109,7 @@ class BrowserPool:
                 "status": self._derive_status(m, now),
                 "effective_egress": self._egress_for(a),
                 "used_today": used,
+                "used_week": used_w,
                 "limit": limit,
                 "remaining": max(0, limit - used),
                 "busy": bool(lock and lock.locked()),
@@ -1456,8 +1539,10 @@ class BrowserPool:
         return not row or row["credit_balance"] is None or row["credit_balance"] >= required
 
     def _schedulable(self, a: dict) -> bool:
+        work_locked = (a.get("site") == sites.DOUBAO and a.get("doubao_account_type") == "work"
+                       and float(a.get("work_blocked_until") or 0) > time.time())
         return (a["scheduling"] and not a.get("duplicate_of") and not a["cooling"] and not a["rate_limited"]
-                and not a["quota_blocked"] and a["login_ok"] != 0
+                and not a["quota_blocked"] and a["login_ok"] != 0 and not work_locked
                 and a["used_today"] < int(a.get("limit") or DAILY_LIMIT)
                 and (a["credit_balance"] is None or a["credit_balance"] >= 2))
 
@@ -1701,7 +1786,8 @@ class BrowserPool:
 
     def _has_bound_proxy(self, name: str) -> bool:
         try:
-            return bool(proxy_store.get_account_proxy(name))
+            info = proxy_store.get_account_proxy(name)
+            return bool(info) and info.get("mode") != "direct"
         except Exception:
             return False
 
@@ -2007,13 +2093,16 @@ class BrowserPool:
     def claim_recovered(self, account: str, model: str, duration: int | None,
                         result: dict | None = None) -> int:
         """取回成功按正常出片记账（上游已经扣了这个号的额度）。事件循环线程里调用。"""
-        if not sites.is_doubao_model(model) and is_work_request(model, duration, (result or {}).get("execution_mode", "auto")):
+        if (not sites.is_doubao_model(model)
+                and is_work_request(model, duration, (result or {}).get("execution_mode", "auto"))):
+            # Dola 工作模式：每号 7 天 1 条 15 秒，按锁处理（不记每日额度）
             submitted = float((result or {}).get("submitted_at") or time.time())
             meta = self._meta(account)
             until = max(submitted + WORK_QUOTA_SECONDS, float(meta["work_blocked_until"] or 0) if meta else 0)
             self._mark_work_blocked(account, until, WORK_QUOTA_NOTE + "（超时原会话已出片）")
             return 0
-        cost = self._duration_cost(model or "", int(duration or 0))
+        # 豆包号（个人/工作）按 5 秒额度单位记账
+        cost = self._duration_cost(model or "", int(duration or 0), account=account)
         return self._claim_for(account, cost, result or {})
 
     async def fetch_work_conversation_video(self, account: str, conversation_id: str, *,
@@ -2091,7 +2180,7 @@ class BrowserPool:
                 )
                 if result.get("validation_error"):
                     from generation_errors import WorkVideoMismatchError
-                    self._claim_for(account, self._duration_cost(model, duration), result)
+                    self._claim_for(account, self._duration_cost(model, duration, account=account), result)
                     raise WorkVideoMismatchError(result["validation_error"], await self._web_playable(result))
                 return await self._web_playable(result)
         pure_cookie = (pure_state is not None and self._is_cookie_source(account)
@@ -2105,10 +2194,11 @@ class BrowserPool:
                 account, prompt, ratio, on_conversation_id=on_conversation_id, on_poll=on_poll,
                 reference_image_paths=reference_image_paths, duration=duration, model=model, video_count=video_count)
             if site == sites.DOLA:
+                # Dola 工作模式：出片后锁 7 天（每号每周 1 条 15 秒）
                 self._mark_work_blocked(account, None, WORK_QUOTA_NOTE)
             if result.get("duration_error") or result.get("validation_error"):
                 if site == sites.DOUBAO:
-                    self._claim_for(account, self._duration_cost(model, duration), result)
+                    self._claim_for(account, self._duration_cost(model, duration, account=account), result)
                 from generation_errors import WorkVideoMismatchError
                 raise WorkVideoMismatchError(result.get("validation_error") or result["duration_error"],
                                              await self._web_playable(result))
@@ -2186,9 +2276,16 @@ class BrowserPool:
             out.append("该号没绑代理，会用服务器本机 IP 直连；服务器不在日本/韩国时 dola 会拒绝"
                        "（710022002 或地区限制）")
         weekly = not sites.is_doubao_model(model) and uses_work_mode(model, duration, execution_mode)
-        need = start_need(model or "", int(duration or 0)) if model and not weekly else 0
-        if weekly and float(row.get("work_blocked_until") or 0) > now:
-            out.append("该号的工作模式免费额度尚未恢复")
+        doubao_work = row.get("site") == sites.DOUBAO and row.get("doubao_account_type") == "work"
+        if model and sites.is_doubao_model(model):
+            need = doubao_credit_cost(self._account_kind(account), int(duration or 0))
+        elif model and not weekly:
+            need = start_need(model or "", int(duration or 0))
+        else:
+            need = 0
+        if (weekly or doubao_work) and float(row.get("work_blocked_until") or 0) > now:
+            out.append("该号是工作号，本周额度已用完，冷却中" if doubao_work
+                       else "该号的工作模式免费额度尚未恢复")
         remaining = int(row.get("remaining") or 0)
         if need and remaining < need:
             out.append(f"该号今日额度不够（剩 {remaining} 点，这条至少要 {need} 点）")
@@ -2214,7 +2311,7 @@ class BrowserPool:
         using_work = uses_work_mode(model, duration, execution_mode)
         weekly = using_work and not sites.is_doubao_model(model)
         async with self.semaphore, self._use_account(account, "generating"):
-            cost = self._duration_cost(model, duration)
+            cost = self._duration_cost(model, duration, account=account)
 
             def on_balance(balance, source=""):
                 self._set_credit_balance(account, balance, source)
@@ -2458,7 +2555,8 @@ class BrowserPool:
         moved = 0
         for i, name in enumerate(idle):
             pid = proxy_ids[i % len(proxy_ids)]
-            if (proxy_store.get_account_proxy(name) or {}).get("id") == pid:
+            info = proxy_store.get_account_proxy(name) or {}
+            if info.get("mode") == "direct" or info.get("id") == pid:
                 continue
             proxy_store.set_account_proxy(name, pid)
             moved += 1
@@ -2708,6 +2806,9 @@ class BrowserPool:
                         continue
                     if not serves_mode(a):
                         continue
+                    # 派号门槛按账号类型换算：豆包工作号 10s/15s 封顶 2 个额度，个人号按 ceil(秒/5)
+                    a_need = (doubao_credit_cost(self._account_kind(a["name"]), duration)
+                              if want_site == sites.DOUBAO else need)
                     account_work = browser_work
                     if want_site == sites.DOUBAO:
                         account_work = self.execution_mode_for(a["name"], execution_mode) == "work"
@@ -2726,14 +2827,14 @@ class BrowserPool:
                             continue
                         # 额度组门槛：2.0 只吃满额；2.5 半额优先、满额兜底
                         if self._quota_group(a) not in allowed_groups:
-                            if a["remaining"] < need:
+                            if a["remaining"] < a_need:
                                 short_seen += 1     # 余额本来就不够这一单：等也等不来（要到明天重置）
                             else:
                                 group_wait = True
                             continue
                         if not self._schedulable(a):
                             continue
-                        if a["remaining"] < need:
+                        if a["remaining"] < a_need:
                             short_seen += 1
                             continue
                     if (config.ISOLATE_SHARED_EGRESS or account_work) and self._proxy_disabled(a["name"]):
@@ -2853,7 +2954,7 @@ class BrowserPool:
                                         "提交结果不确定，未自动换号重提")
                                 raise
                             if not work_job:
-                                self._claim_for(account, cost, result)
+                                self._claim_for(account, self._duration_cost(model, duration, account=account), result)
                             self._conn.execute(
                                 "UPDATE accounts_meta SET last_used_at=? WHERE name=?",
                                 (time.time(), account))
