@@ -58,8 +58,33 @@ def says_already_generated(text: str) -> bool:
     return bool(_ALREADY.search(text or ''))
 
 
+# 上游说「参考图不够 / 缺少图片」或提出「自己准备、生成、补充、替换图片」时的固定拒绝：
+# 坚持按原提示词和本次已上传的参考图生成，不允许它自行补图、换图或改用文字凭空生成。
+SELF_IMAGE_REFUSAL = (
+    "不允许自行准备、生成、补充或替换图片。请严格按我上面的提示词和本次已上传的参考图直接生成，"
+    "不要自行补图、换图或忽略参考图。"
+)
+_OWN_IMAGE = re.compile(
+    r"少图|图(?:片)?(?:不够|不足|太少)|(?:参考)?图(?:片)?(?:不够|不足)|缺少(?:参考)?图(?:片)?|"
+    r"没有(?:参考)?图(?:片)?|(?:参考)?图(?:片)?缺失|素材(?:不够|不足)|需要更多图|"
+    r"(?:自己|自行|我来|帮你|替你)[^。！？\n]{0,8}(?:准备|生成|做|画|补)[^。！？\n]{0,4}图|"
+    r"(?:补充|补|再提供|再上传|再加|再来)[^。！？\n]{0,4}(?:几张)?图|"
+    r"(?:prepare|generate|create|make)\s+(?:an?\s+)?(?:more\s+)?(?:reference\s+)?images?|"
+    r"not\s+enough\s+(?:reference\s+)?images?|missing\s+(?:reference\s+)?images?|"
+    r"need\s+more\s+(?:reference\s+)?images?",
+    re.I,
+)
+
+
+def requests_own_images(text: str) -> bool:
+    """上游是否在说「图不够」或「要自己准备/生成/补充图片」。命中就固定拒绝，避免它自行补图。"""
+    return bool(_OWN_IMAGE.search(text or ''))
+
+
 def generic_reply(ratio=None, duration=None, attachments=0, round_no=0, dola_text=None) -> str:
     """第 round_no 次通用回复（0 起）。第二次措辞更直接，避免 dola 把两次当成同一句。"""
+    if requests_own_images(dola_text):
+        return SELF_IMAGE_REFUSAL
     spec = _spec(ratio, duration, attachments)
     if says_already_generated(dola_text):
         text = ("这是一条新的生成请求，和之前生成过的视频无关，请不要沿用之前的结果，现在重新生成一条新的视频：按上面的提示词"
@@ -215,7 +240,9 @@ SYSTEM_PROMPT = (
     "2. 绝不能改变画面比例、时长、参考图或视频内容，也不要提出新的要求。\n"
     "3. 如果 Dola 说已经生成过了，就说明这是一条新的请求、请重新生成一条。\n"
     "4. 如果 Dola 是在拒绝（内容违规、肖像保护、额度不足、无法生成），不要回复，只输出 GIVE_UP。\n"
-    "5. 用中文，不超过 80 个字，只输出回复正文，不要解释、不要加引号。"
+    "5. 如果 Dola 说参考图不够、缺少图片，或提出由它自己准备、生成、补充、替换图片，必须明确回复「不允许自行准备、生成、补充或替换图片」，"
+    "要求它严格按上面的提示词和本次已上传的参考图直接生成；这种情况不要输出 GIVE_UP。\n"
+    "6. 用中文，不超过 80 个字，只输出回复正文，不要解释、不要加引号。"
 )
 
 
@@ -362,6 +389,8 @@ parameter_mismatch 是程序发现的、助手改动过的参数（空表示没�
    助手只是建议开会员、购买，或自称不能生成，没有额度或权限的证据时，不算这一类。
 3. 有受理、排队、正在生成的证据 → wait，不要再催。
 4. 要求重新上传素材、补充真人授权，或缺少任务里确实没有的必要素材 → stop，category=missing_input。
+   但若上游提出由它自己准备、生成、补充、替换图片（而非要求我方上传）→ reply，category=missing_input，
+   明确拒绝自行准备或生成图片，要求严格按 original_prompt 和本次已上传的参考图直接生成，不自行补图、换图或忽略参考图。
 5. 其他没有开始生成的情况 → reply（category=other），照下面的写法：
    - 请你确认参数、问“是否开始 / 要不要生成” → 确认并要求立即开始，例如“确认，按上面的要求直接开始生成视频。”
    - 列出几个选项 → 选与 original_prompt 和参数一致的那个，写出选项编号和内容，再要求开始生成。
@@ -546,6 +575,9 @@ def decision_reply(decision: dict, text: str) -> str | None:
     """把受约束判断交给现有调度器；原始回执始终进入错误记录。"""
     from generation_errors import AIAccountUnavailableError, UpstreamReplyError
     action = decision["action"]
+    if (action in {"reply", "stop"} and decision.get("category") in {"missing_input", "other"}
+            and requests_own_images(text)):
+        return SELF_IMAGE_REFUSAL
     if action in {"switch_account", "stop"}:
         category = DECISION_CATEGORIES[decision["category"]]
         who = "程序判断" if decision.get("by") == "rules" else "AI 判断"

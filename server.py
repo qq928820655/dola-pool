@@ -1681,7 +1681,7 @@ def _watchdog_plan() -> list[dict]:
 
 
 async def _daily_quota_reset_loop() -> None:
-    """每天 LIMIT_RESET_HOUR 点（默认日本时间 00:00）自动恢复全池额度。"""
+    """每天 LIMIT_RESET_HOUR 点（默认北京时间 00:00）自动恢复全池额度。"""
     first = True
     while True:
         delay = max(30.0, pool.next_quota_reset_at() - time.time())
@@ -3173,6 +3173,7 @@ class AccountPatch(BaseModel):
     scheduling: bool | None = None
     note: str | None = None
     email: str | None = None
+    account_type: str | None = None
 
 
 class RecoverBody(BaseModel):
@@ -3394,6 +3395,11 @@ async def admin_account_patch(name: str, body: AccountPatch,
         pool.set_note(name, body.note)
     if body.email is not None:
         pool.set_email(name, body.email)
+    if body.account_type is not None:
+        try:
+            pool.set_doubao_account_type(name, body.account_type)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
     return {"ok": True}
 
 

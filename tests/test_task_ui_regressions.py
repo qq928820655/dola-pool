@@ -284,3 +284,37 @@ def test_browser_assistant_reply_reaches_task_callback():
 def test_confirmed_costs(model, duration, cost):
     import config
     assert config.credit_cost(model, duration) == cost
+
+
+def test_task_account_column_explains_queued_waiting_accounts():
+    html = (ROOT / "web/index.html").read_text(encoding="utf-8")
+    start = html.index("function waitingAccounts(t)")
+    end = html.index("let TASK_MAP", start)
+    code = html[start:end]
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node required")
+    script = """
+const assert=require('assert');
+const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const noTr=s=>'<span translate="no">'+esc(s)+'</span>';
+""" + code + r"""
+const text=t=>accChain(t).replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim();
+assert.equal(text({status:'processing',account:'douchang',attempted_accounts:'["douchang"]'}),'douchang');
+assert.equal(text({status:'processing',account:'b',attempted_accounts:'["a","b"]'}),'a → b');
+assert.equal(text({status:'queued',account:null,
+  queue_note:'排队中：能接这一单的号都在出片中（送哥小号），等它们空出来'}),'待派号 等 送哥小号 空出');
+assert.equal(text({status:'queued',account:null,
+  queue_note:'排队中：暂无剩余 ≥ 2 点、能接 x 的号，最多等 5 分钟'}),'待派号');
+assert.equal(text({status:'failed',account:null}),'-');
+"""
+    subprocess.run([node, "-e", script], check=True, capture_output=True, timeout=15)
+
+
+def test_import_proxy_picker_offers_direct_connection():
+    """Cookie / 账号导入的代理选择要能选「直连」，后端 proxy_ids 已支持 direct。"""
+    html = (ROOT / "web/index.html").read_text(encoding="utf-8")
+    picker = re.search(r"function addProxyPickerContent\(.*?\n\}", html, re.S)[0]
+    # 多选（批量导入）与单选（单个导入）各有一个 direct 选项
+    assert picker.count('value="direct"') >= 2
+    assert "直连（不走代理，用服务器出口）" in picker

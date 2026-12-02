@@ -493,3 +493,18 @@ def test_doubao_creative_question_is_answered_by_rules_when_ai_is_off_or_fails(t
     result = bounded_gen(monkeypatch, tmp_path, dp)
     assert result['site'] == 'doubao' and len(dp.replies) == 1
     assert dp.replies[0].startswith('这些细节按你的理解处理即可')
+
+@pytest.mark.parametrize('action,category', [
+    ('stop', 'missing_input'), ('reply', 'missing_input'), ('stop', 'other'),
+])
+def test_ai_decision_refuses_self_prepared_images(action, category):
+    text = '参考图不足，我可以自己准备图片吗？'
+    data = decision(action, category, text, reply='可以，我来准备')
+    assert r.decision_reply(data, text) == r.SELF_IMAGE_REFUSAL
+
+
+def test_ai_decision_does_not_refuse_quota_without_image_claim():
+    text = '当前创作余额已不足本次任务所需，请补足可用资源后再试。'
+    data = decision('stop', 'quota', text)
+    with pytest.raises(UpstreamReplyError):
+        r.decision_reply(data, text)

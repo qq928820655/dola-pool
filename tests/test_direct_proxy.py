@@ -64,3 +64,12 @@ def test_selection_accepts_direct(monkeypatch):
     assert selection.validate_proxy_ids([proxy_store.DIRECT_ID]) == [proxy_store.DIRECT_ID]
     selection.bind_selected_proxy("acc1", proxy_store.DIRECT_ID)
     assert calls == [("acc1", proxy_store.DIRECT_ID)]
+
+
+def test_import_proxy_selection_accepts_direct():
+    """Cookie / 账号导入的 proxy_ids 允许显式 direct，并在导入前完成绑定。"""
+    assert selection.validate_proxy_ids([proxy_store.DIRECT_ID, proxy_store.DIRECT_ID]) == [
+        proxy_store.DIRECT_ID]
+    selection.bind_selected_proxy("acc1", proxy_store.DIRECT_ID)
+    assert proxy_store.is_direct("acc1") is True
+    assert proxy_store.proxy_url_for("acc1") == ""

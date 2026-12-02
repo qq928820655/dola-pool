@@ -66,6 +66,30 @@ def test_work_five_seconds_leaves_one_credit(tmp_path, monkeypatch):
     assert row["group"] == browser_pool_mod.GROUP_FULL
 
 
+def test_usage_day_uses_beijing_midnight(monkeypatch):
+    """全池额度日按北京 0 点滚动：UTC 11-28 16:30 = 北京 11-29 00:30，应算北京 11-29。"""
+    import datetime as dt
+
+    fixed = dt.datetime(2026, 11, 28, 16, 30, tzinfo=dt.timezone.utc)
+
+    class FakeDateTime(dt.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return fixed.astimezone(tz) if tz else fixed.replace(tzinfo=None)
+
+    monkeypatch.setattr(browser_pool, "datetime", FakeDateTime)
+    assert browser_pool.usage_day() == "2026-11-29"
+
+
+def test_claim_lands_on_beijing_day(tmp_path, monkeypatch):
+    _, bp = _pool(tmp_path, monkeypatch, dola=(), doubao=("db1",))
+    bp._claim("db1", 2)
+    row = bp._conn.execute(
+        "SELECT day, used FROM usage WHERE account='db1'").fetchone()
+    assert row[0] == browser_pool.usage_day() and row[1] == 2
+    assert bp.used_today("db1") == 2
+
+
 def test_used_week_ignores_rows_outside_the_window(tmp_path, monkeypatch):
     browser_pool_mod, bp = _pool(tmp_path, monkeypatch, dola=(), doubao=("db1",))
     _mark_work(bp, "db1")
@@ -74,3 +98,46 @@ def test_used_week_ignores_rows_outside_the_window(tmp_path, monkeypatch):
     bp._conn.commit()
     assert bp.used_week("db1") == 0
     assert _rows(bp)["db1"]["remaining"] == 2
+
+
+def test_manual_account_type_switch_persists(tmp_path, monkeypatch):
+    _, bp = _pool(tmp_path, monkeypatch, dola=(), doubao=("db1",))
+    import json
+    import doubao_account
+    assert bp.set_doubao_account_type("db1", "work") == "work"
+    assert _rows(bp)["db1"]["doubao_account_type"] == "work"
+    state = json.loads((tmp_path / "accounts" / "db1" / "cookie_state.json").read_text())
+    assert doubao_account.state_type(state) == "work"
+    assert bp.refresh_doubao_account_type("db1") == "work"
+    assert bp.set_doubao_account_type("db1", "personal") == "personal"
+    assert _rows(bp)["db1"]["doubao_account_type"] == "personal"
+    with pytest.raises(ValueError):
+        bp.set_doubao_account_type("db1", "boss")
+    _, dola_bp = _pool(tmp_path / "dola", monkeypatch, dola=("acc1",), doubao=())
+    with pytest.raises(ValueError):
+        dola_bp.set_doubao_account_type("acc1", "work")
+
+
+def test_account_patch_can_set_doubao_account_type(monkeypatch):
+    import asyncio
+    import server
+    from fastapi import HTTPException
+
+    class FakePool:
+        accounts = ["db1"]
+
+        def set_doubao_account_type(self, name, kind):
+            seen.append((name, kind))
+
+    seen = []
+    monkeypatch.setattr(server, "_admin_auth", lambda key: None)
+    monkeypatch.setattr(server, "pool", FakePool())
+    out = asyncio.run(server.admin_account_patch("db1", server.AccountPatch(account_type="work"), x_admin_key="k"))
+    assert out == {"ok": True} and seen == [("db1", "work")]
+
+    def boom(name, kind):
+        raise ValueError("只有豆包账号可以设置个人号/工作号")
+    monkeypatch.setattr(server.pool, "set_doubao_account_type", boom)
+    with pytest.raises(HTTPException) as err:
+        asyncio.run(server.admin_account_patch("db1", server.AccountPatch(account_type="work"), x_admin_key="k"))
+    assert err.value.status_code == 422
