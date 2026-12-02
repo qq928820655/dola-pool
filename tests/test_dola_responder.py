@@ -242,3 +242,30 @@ def test_plain_switch_saves_through_the_settings_endpoint(tmp_path, monkeypatch)
         assert server._load_responder()['plain_switch'] is False                    # 重启后从库里读回
     finally:
         r.apply_settings({})
+
+@pytest.mark.parametrize('text,hit', [
+    ('参考图不足，请再提供几张图片', True),
+    ('图片不够，我需要更多参考图', True),
+    ('这个提示词少图，我可以自己准备图片吗？', True),
+    ('我来生成几张配图再继续', True),
+    ('缺少参考图，无法开始', True),
+    ('not enough images, please upload more', True),
+    ('Please prepare an image for me', True),
+    ('请选镜头方案：A 保持原分镜，B 另写剧情？', False),
+    ('正在为你生成视频，请稍候', False),
+    ('当前创作余额已不足本次任务所需', False),
+    ('', False), (None, False),
+])
+def test_requests_own_images(text, hit):
+    assert r.requests_own_images(text) is hit
+
+
+@pytest.mark.parametrize('text', [
+    '参考图不足，请再提供几张图片',
+    '这个提示词少图，我可以自己准备图片吗？',
+    'not enough images, please upload more',
+])
+def test_generic_reply_refuses_self_prepared_images(text):
+    reply = r.generic_reply('16:9', 10, 1, 0, text)
+    assert reply == r.SELF_IMAGE_REFUSAL
+    assert '不允许' in reply and '已上传的参考图' in reply

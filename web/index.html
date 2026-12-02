@@ -1153,11 +1153,10 @@ input[type=checkbox]:active{transform:scale(.88)}
 </div>
 <div id="thumbModal" class="dialog" style="display:none">
   <div class="box" style="width:520px">
-    <h2>参考图</h2>
+    <h2>参考图 <span class="tiny" id="thumbPosition" aria-live="polite"></span></h2>
     <img id="thumbImg" alt="参考图">
     <div class="row">
       <button class="btn" id="thumbPrev" onclick="stepThumb(-1)">上一张</button>
-      <span class="tiny" id="thumbPosition" aria-live="polite"></span>
       <button class="btn" id="thumbNext" onclick="stepThumb(1)">下一张</button>
       <button class="btn" onclick="hide('thumbModal')">关闭</button>
     </div>
@@ -1224,6 +1223,7 @@ function dialogText(strings,...values){
   }};
 }
 function fmt(ts){if(!ts)return '-';const d=new Date(ts*1000);const p=n=>String(n).padStart(2,'0');return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;}
+function fmtBeijing(ts){if(!ts)return '-';const d=new Date(ts*1000+8*3600*1000);const p=n=>String(n).padStart(2,'0');return `${d.getUTCFullYear()}-${p(d.getUTCMonth()+1)}-${p(d.getUTCDate())} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`;}
 function fmtHM(ts){const d=new Date(ts*1000);const p=n=>String(n).padStart(2,'0');return `${p(d.getHours())}:${p(d.getMinutes())}`;}
 
 let pendingRequests=0,requestStatusTimer=0;
@@ -3044,6 +3044,14 @@ async function setSched(name,on){
   try{await api('/api/admin/accounts/'+encodeURIComponent(name),{method:'PATCH',body:{scheduling:on}});}catch(e){alert(dialogText`${e.message}`);}refresh();
 }
 
+async function setAccountType(name,kind){
+  const label=kind==='work'?'工作号':'个人号';
+  if(!await confirm(dialogText`把账号 ${name} 设为${label}？`))return;
+  try{await api('/api/admin/accounts/'+encodeURIComponent(name),{method:'PATCH',body:{account_type:kind}});}
+  catch(e){alert(dialogText`${e.message}`);return;}
+  refresh();
+}
+
 /* ---- 账号管理 ---- */
 let selAccounts=new Set();
 let allAccountNames=[];
@@ -3261,7 +3269,7 @@ function renderAccounts(){
   allAccountNames=a.accounts.map(x=>x.name);
   allAccounts=a.accounts;
   const hint=q('#resetHint');
-  if(hint&&a.next_reset_at)hint.textContent=`额度重置：${a.reset_tz} 每天 ${a.reset_hour}:00（下次 ${fmt(a.next_reset_at)}）`;
+  if(hint&&a.next_reset_at){const tzLabel=a.reset_tz==='Asia/Shanghai'?'北京时间':a.reset_tz;hint.textContent=`额度重置：${tzLabel} 每天 ${a.reset_hour}:00（下次 ${fmtBeijing(a.next_reset_at)}）`;}
   renderGroupBar(a);
   renderEgressWarn(a);
   const sorted=[...a.accounts].sort((x,y)=>compareAccounts(x,y,accSort));
@@ -3299,6 +3307,8 @@ function renderAccounts(){
       fmt(x.created_at),
       noteCell(x),
       `<button class="btn" style="margin-right:6px" onclick="openRenameAccount('${x.name}')">改名</button>`+
+      ((x.site==='doubao')
+        ?`<button class="btn" style="margin-right:6px" onclick="setAccountType('${x.name}','${x.doubao_account_type==='work'?'personal':'work'}')">${x.doubao_account_type==='work'?'设为个人号':'设为工作号'}</button>`:'')+
       `<button class="btn" style="margin-right:6px" ${(pendingVerifications.has(x.name)||x.busy)?'disabled':''} onclick="verify('${x.name}',this)">${pendingVerifications.has(x.name)||x.operation==='verifying'?'验证中…':'验证'}</button>`+
       `<button class="btn" style="margin-right:6px" onclick="openTestGen('${x.name}')">测试生成</button>`+
       `<button class="btn" style="margin-right:6px" onclick="exportAccountCookies('${x.name}')">导出 Cookie</button>`+
@@ -3363,6 +3373,8 @@ function accountCard(x,jb){
       +`<button class="btn" style="height:24px;padding:0 8px;font-size:12px" onclick="probeIp('${x.name}')">探测</button></div>`
     :'';
   const ops=`<button class="btn" onclick="openRenameAccount('${x.name}')">改名</button>`
+    +((x.site==='doubao')
+      ?`<button class="btn" onclick="setAccountType('${x.name}','${x.doubao_account_type==='work'?'personal':'work'}')">${x.doubao_account_type==='work'?'设为个人号':'设为工作号'}</button>`:'')
     +`<button class="btn" ${(pendingVerifications.has(x.name)||x.busy)?'disabled':''} onclick="verify('${x.name}',this)">${pendingVerifications.has(x.name)||x.operation==='verifying'?'验证中…':'验证'}</button>`
     +`<button class="btn" onclick="openTestGen('${x.name}')">测试生成</button>`
     +`<button class="btn" onclick="exportAccountCookies('${x.name}')">导出 Cookie</button>`
@@ -4017,14 +4029,17 @@ function addProxyPickerContent(multiple,required=false){
   if(addProxyError)return '<div class="hint">代理列表加载失败，请重试</div><button class="btn" onclick="retryAddProxyChoices()">重新加载代理</button>';
   const fallback=addDefaultProxy?'使用默认代理（DOLA_PROXY）':'由服务主机直连';
   if(multiple)return `<label style="margin-top:12px">添加时绑定代理（可多选）</label>
-    <div style="max-height:150px;overflow:auto;margin:6px 0">${addProxyChoices.map(p=>
-      `<label style="display:flex;align-items:center;gap:8px;margin:6px 0"><input type="checkbox" class="add-proxy-choice" style="width:auto;margin:0" value="${esc(p.id)}" ${batchAddProxyIds.includes(p.id)?'checked':''} onchange="batchAddProxyIds=Array.from(document.querySelectorAll('.add-proxy-choice:checked')).map(x=>x.value)">${noTr(p.name)}</label>`).join('')||'<span class="tiny">暂无已启用代理，请先到代理管理添加</span>'}</div>
-    <div class="hint">按代理列表顺序轮流分配给新账号，不选则${fallback}。登录或在线验证前完成绑定。</div>`;
+    <div style="max-height:150px;overflow:auto;margin:6px 0">
+      <label style="display:flex;align-items:center;gap:8px;margin:6px 0"><input type="checkbox" class="add-proxy-choice" style="width:auto;margin:0" value="direct" ${batchAddProxyIds.includes('direct')?'checked':''} onchange="batchAddProxyIds=Array.from(document.querySelectorAll('.add-proxy-choice:checked')).map(x=>x.value)">直连（不走代理，用服务器出口）</label>
+      ${addProxyChoices.map(p=>
+      `<label style="display:flex;align-items:center;gap:8px;margin:6px 0"><input type="checkbox" class="add-proxy-choice" style="width:auto;margin:0" value="${esc(p.id)}" ${batchAddProxyIds.includes(p.id)?'checked':''} onchange="batchAddProxyIds=Array.from(document.querySelectorAll('.add-proxy-choice:checked')).map(x=>x.value)">${noTr(p.name)}</label>`).join('')||'<span class="tiny">暂无已启用代理（仍可选直连）</span>'}</div>
+    <div class="hint">勾选「直连」的账号不走代理；勾选多个时按列表顺序轮流分配；不选则${fallback}。登录或在线验证前完成绑定。</div>`;
   return `<label style="margin-top:12px">添加时绑定代理</label>
     <select id="f_addProxy" style="width:100%;padding:8px 12px;margin:6px 0" onchange="singleAddProxy=this.value">
-      <option value="">${required?'请选择账号代理':addDefaultProxy?'默认代理（DOLA_PROXY）':'服务主机直连'}</option>${addProxyChoices.map(p=>
+      <option value="">${required?'请选择账号代理':fallback}</option>
+      <option value="direct" ${singleAddProxy==='direct'?'selected':''}>直连（不走代理，用服务器出口）</option>${addProxyChoices.map(p=>
         `<option translate="no" value="${esc(p.id)}" ${singleAddProxy===p.id?'selected':''}>${esc(p.name)}</option>`).join('')}
-    </select><div class="hint">${required?'登录前绑定选定代理，未选择时不会发起登录。':'登录或在线验证前完成绑定，未选择时'+fallback+'。'}</div>`;
+    </select><div class="hint">${required?'登录前绑定选定代理（可选直连）；未选择时不会发起登录。':'登录或在线验证前完成绑定；选直连不走代理，不选则'+fallback+'。'}</div>`;
 }
 let batchAddMode='text';
 let batchCookieFiles=[];
@@ -5302,11 +5317,25 @@ async function submitPassword(me){
 }
 
 /* ---- 任务列表 ---- */
+/** 排队时「等哪些号空出来」：从排队备注里取账号名（仅限“都在出片中（…）”这种）。 */
+function waitingAccounts(t){
+  const m=String(t.queue_note||'').match(/都在出片中（([^）]+)）/);
+  return m?m[1].split('、').map(s=>s.trim()).filter(Boolean):[];
+}
 function accChain(t){
   let arr=[];
   try{arr=JSON.parse(t.attempted_accounts||'[]');}catch(e){}
+  if(!Array.isArray(arr))arr=[];
   if(!arr.length&&t.account)arr=[t.account];
-  if(!arr.length)return '-';
+  if(!arr.length){
+    // 还没真正派到号（排队中）：说清是在等哪些号，避免账号列看起来像漏了数据。
+    const wait=waitingAccounts(t);
+    if(wait.length)
+      return '<span class="tiny" title="排队等待这些账号空出：'+esc(wait.join('、'))+'">待派号'
+        +'<span class="tiny" style="display:block">等 '+wait.map(noTr).join('、')+' 空出</span></span>';
+    return t.status==='queued'
+      ?'<span class="tiny" title="排队中，尚未分配账号">待派号</span>':'-';
+  }
   const txt=arr.join(' → ');
   return arr.length>1
     ?'<span class="tiny" title="换号顺序：'+esc(txt)+'">'+arr.map(noTr).join('<span style="color:var(--gray)"> → </span>')+'</span>'

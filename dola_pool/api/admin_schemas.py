@@ -194,6 +194,7 @@ class AccountPatch(BaseModel):
     scheduling: bool | None = None
     note: str | None = None
     email: str | None = None
+    account_type: str | None = None
 
 
 class RecoverBody(BaseModel):

@@ -30,6 +30,14 @@ def test_saves_only_first_thumbnail_and_resizes(tmp_path, monkeypatch):
         assert max(img.size) <= 64               # 已缩到上限以内
 
 
+def test_default_keeps_all_reference_thumbnails(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "THUMB_DIR", str(tmp_path / "thumbs"))
+    monkeypatch.setattr(config, "REFERENCE_THUMB_MAX_PX", 64)
+    paths = [_make(tmp_path / f"{i}.png") for i in range(3)]
+    names = save_reference_thumbnails([str(p) for p in paths], "video_multi")
+    assert len(names) == 3                       # 默认留存全部参考图，面板可回看多图
+
+
 def test_count_zero_disables_thumbnails(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "THUMB_DIR", str(tmp_path / "thumbs"))
     monkeypatch.setattr(config, "REFERENCE_THUMB_COUNT", 0)

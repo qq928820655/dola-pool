@@ -73,12 +73,12 @@ def _reset_tz():
     try:
         return ZoneInfo(config.LIMIT_RESET_TZ)
     except Exception:
-        offsets = {"Asia/Tokyo": 9, "Asia/Hong_Kong": 8, "UTC": 0}
+        offsets = {"Asia/Tokyo": 9, "Asia/Hong_Kong": 8, "Asia/Shanghai": 8, "UTC": 0}
         return timezone(timedelta(hours=offsets.get(config.LIMIT_RESET_TZ, 9)))
 
 
 def quota_day_anchor(now: datetime | None = None) -> datetime:
-    """now 所属「额度日」的起点：当地 LIMIT_RESET_HOUR:00（默认日本时间 00:00）。"""
+    """now 所属「额度日」的起点：LIMIT_RESET_TZ 的 LIMIT_RESET_HOUR:00（默认北京 00:00）。"""
     now = now or datetime.now(_reset_tz())
     anchor = now.replace(hour=config.LIMIT_RESET_HOUR, minute=0, second=0, microsecond=0)
     if now < anchor:
@@ -109,8 +109,10 @@ def doubao_week_start_day() -> str:
 
 
 def reset_clock_text() -> str:
-    """「每天 UTC 0:00（北京时间 8:00）」：面板和报错里说清额度几点刷新。"""
+    """「每天北京时间 0:00」：面板和报错里说清额度几点刷新。"""
     anchor = quota_day_anchor()
+    if config.LIMIT_RESET_TZ == "Asia/Shanghai":
+        return f"每天北京时间 {anchor.hour}:00"
     beijing = anchor.astimezone(timezone(timedelta(hours=8)))
     return f"每天 {config.LIMIT_RESET_TZ} {anchor.hour}:00（北京时间 {beijing.hour}:00）"
 
