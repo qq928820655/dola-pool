@@ -126,7 +126,7 @@ def test_plain_assistant_reports_route_failure_without_claiming_quota_or_plan(tm
     from generation_errors import VideoSkillUnavailableError
     assert isinstance(caught.value, VideoSkillUnavailableError)
     assert caught.value.generation_started is False
-    assert not calls and not dp.replies and not dp.downloaded
+    assert not calls and dp.replies == ['确认生成'] and not dp.downloaded
 
 
 def test_plain_assistant_reply_stops_dispatch_without_disabling_the_account(tmp_path, monkeypatch):

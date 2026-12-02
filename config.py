@@ -145,8 +145,9 @@ VERIFY_CHAT_PROBE = os.getenv("DOLA_VERIFY_CHAT_PROBE", "1") == "1"
 VERIFY_CHAT_PROMPT = os.getenv("DOLA_VERIFY_CHAT_PROMPT", "你好")
 VERIFY_CHAT_WINDOW = int(os.getenv("DOLA_VERIFY_CHAT_WINDOW", "30"))
 
-# Dola 每日免费额度刷新的时区与钟点：默认 UTC 0 点（= 日本 9 点 = 北京 8 点）。
-LIMIT_RESET_TZ = os.getenv("DOLA_LIMIT_RESET_TZ", "UTC")
+# 每日免费额度刷新的时区与钟点：统一按北京时间 0 点（号池内 Dola / 豆包一致）。
+# 2026-11-29 起按用户要求全部以北京时间为准；需要别的时区可显式设 DOLA_LIMIT_RESET_TZ。
+LIMIT_RESET_TZ = os.getenv("DOLA_LIMIT_RESET_TZ", "Asia/Shanghai")
 
 # Dola 每日免费额度刷新的钟点（LIMIT_RESET_TZ 时区的小时）。
 # 号池的「额度日」计数与每日自动重置都按这个时点滚动。
@@ -342,9 +343,10 @@ REFERENCE_FILE_DIR = os.getenv("DOLA_REFERENCE_FILE_DIR", "refs")
 
 # 参考图缩略图目录与规格（面板回看用）。
 # 任务走到终态时原参考图会被清掉（落盘文件删除 / 临时目录 rmtree），所以要另存一份小图，
-# 否则面板里"参考图"永远是空的。默认只存第一张，避免大规模号池把磁盘吃满。
+# 否则面板里"参考图"永远是空的。默认把提交的参考图全部留存（上限同 REFERENCE_IMAGE_MAX_COUNT），
+# 面板才能回看多图任务；缩略图 160px JPEG，单任务几十张也只有几百 KB。
 THUMB_DIR = os.getenv("DOLA_THUMB_DIR", "thumbs")
-REFERENCE_THUMB_COUNT = int(os.getenv("DOLA_REFERENCE_THUMB_COUNT", "1"))
+REFERENCE_THUMB_COUNT = int(os.getenv("DOLA_REFERENCE_THUMB_COUNT", str(REFERENCE_IMAGE_MAX_COUNT)))
 REFERENCE_THUMB_MAX_PX = int(os.getenv("DOLA_REFERENCE_THUMB_MAX_PX", "160"))
 REFERENCE_THUMB_QUALITY = int(os.getenv("DOLA_REFERENCE_THUMB_QUALITY", "80"))
 # 单次请求参考图总量上限（落盘后的字节数）

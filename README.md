@@ -239,7 +239,7 @@ curl -X POST https://your-domain/v1/images/edits -H "Authorization: Bearer sk-yo
 | `DOLA_DAILY_LIMIT` | `4` | 每个 dola 号每天的额度点数 |
 | `DOUBAO_DAILY_LIMIT` | `10` | 每个豆包个人号每天的 5 秒额度单位数（5s=1、10s=2、15s=3） |
 | `DOUBAO_WEEKLY_LIMIT` | `2` | 每个豆包工作号滚动一周的 5 秒额度单位数（10s/15s 封顶记 2） |
-| `DOLA_LIMIT_RESET_TZ` / `_HOUR` | `UTC` / `0` | 每日额度重置时刻（UTC 0 点 = 北京 8 点） |
+| `DOLA_LIMIT_RESET_TZ` / `_HOUR` | `Asia/Shanghai` / `0` | 每日额度重置时刻（默认北京 0 点） |
 | `DOLA_TASK_DEADLINE` | `600` | 取得账号后的尝试时间（秒） |
 | `DOLA_WORK_RETRY_SECONDS` | `1800` | 工作模式（2.0 的 15 / 30 秒）换号重试的时间窗口（秒）；每次发送前失败要 2～4 分钟，所以比上一项长 |
 | `DOLA_MAX_QUEUE_WAIT_SECONDS` | `1800` | 排队等名额 / 账号的上限（秒） |

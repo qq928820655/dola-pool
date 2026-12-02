@@ -357,3 +357,19 @@ def test_pure_generic_failure_can_be_judged_as_a_question_and_answered(monkeypat
     monkeypatch.setattr(dp.time, 'sleep', lambda seconds: None)
     out = dp.wait_for_video(None, {}, 'conv1', on_pending=lambda poll: _run(asyncio.to_thread(callback, poll)))
     assert out.status == 'succeeded' and len(calls) == len(sent) == 1
+
+
+@pytest.mark.parametrize('action,category', [
+    ('stop', 'missing_input'), ('reply', 'missing_input'), ('stop', 'other'),
+])
+def test_ai_decision_refuses_self_prepared_images(action, category):
+    text = '参考图不足，我可以自己准备图片吗？'
+    data = decision(action, category, text, reply='可以，我来准备')
+    assert r.decision_reply(data, text) == r.SELF_IMAGE_REFUSAL
+
+
+def test_ai_decision_does_not_refuse_quota_without_image_claim():
+    text = '当前创作余额已不足本次任务所需，请补足可用资源后再试。'
+    data = decision('stop', 'quota', text)
+    with pytest.raises(UpstreamReplyError):
+        r.decision_reply(data, text)

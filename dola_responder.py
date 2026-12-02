@@ -52,8 +52,33 @@ def says_already_generated(text: str) -> bool:
     return bool(_ALREADY.search(text or ''))
 
 
+# 上游说「参考图不够 / 缺少图片」或提出「自己准备、生成、补充、替换图片」时的固定拒绝：
+# 坚持按原提示词和本次已上传的参考图生成，不允许它自行补图、换图或改用文字凭空生成。
+SELF_IMAGE_REFUSAL = (
+    "不允许自行准备、生成、补充或替换图片。请严格按我上面的提示词和本次已上传的参考图直接生成，"
+    "不要自行补图、换图或忽略参考图。"
+)
+_OWN_IMAGE = re.compile(
+    r"少图|图(?:片)?(?:不够|不足|太少)|(?:参考)?图(?:片)?(?:不够|不足)|缺少(?:参考)?图(?:片)?|"
+    r"没有(?:参考)?图(?:片)?|(?:参考)?图(?:片)?缺失|素材(?:不够|不足)|需要更多图|"
+    r"(?:自己|自行|我来|帮你|替你)[^。！？\n]{0,8}(?:准备|生成|做|画|补)[^。！？\n]{0,4}图|"
+    r"(?:补充|补|再提供|再上传|再加|再来)[^。！？\n]{0,4}(?:几张)?图|"
+    r"(?:prepare|generate|create|make)\s+(?:an?\s+)?(?:more\s+)?(?:reference\s+)?images?|"
+    r"not\s+enough\s+(?:reference\s+)?images?|missing\s+(?:reference\s+)?images?|"
+    r"need\s+more\s+(?:reference\s+)?images?",
+    re.I,
+)
+
+
+def requests_own_images(text: str) -> bool:
+    """上游是否在说「图不够」或「要自己准备/生成/补充图片」。命中就固定拒绝，避免它自行补图。"""
+    return bool(_OWN_IMAGE.search(text or ''))
+
+
 def generic_reply(ratio=None, duration=None, attachments=0, round_no=0, dola_text=None) -> str:
     """第 round_no 次通用回复（0 起）。第二次措辞更直接，避免 dola 把两次当成同一句。"""
+    if requests_own_images(dola_text):
+        return SELF_IMAGE_REFUSAL
     spec = _spec(ratio, duration, attachments)
     if says_already_generated(dola_text):
         text = ("这是一条新的生成请求，和之前生成过的视频无关，请不要沿用之前的结果，现在重新生成一条新的视频：按上面的提示词"
@@ -110,7 +135,9 @@ SYSTEM_PROMPT = (
     "2. 绝不能改变画面比例、时长、参考图或视频内容，也不要提出新的要求。\n"
     "3. 如果 Dola 说已经生成过了，就说明这是一条新的请求、请重新生成一条。\n"
     "4. 如果 Dola 是在拒绝（内容违规、肖像保护、额度不足、无法生成），不要回复，只输出 GIVE_UP。\n"
-    "5. 用中文，不超过 80 个字，只输出回复正文，不要解释、不要加引号。"
+    "5. 如果 Dola 说参考图不够、缺少图片，或提出由它自己准备、生成、补充、替换图片，必须明确回复「不允许自行准备、生成、补充或替换图片」，"
+    "要求它严格按上面的提示词和本次已上传的参考图直接生成；这种情况不要输出 GIVE_UP。\n"
+    "6. 用中文，不超过 80 个字，只输出回复正文，不要解释、不要加引号。"
 )
 
 
@@ -244,7 +271,10 @@ switch_account：明确是当前账号的额度不足、套餐/模型权限不�
 content：内容审核、肖像保护、版权等拒绝，必须 stop，禁止通过换号或改写来绕过审核。
 reply：助手确实在等回答，可以按 original_prompt 和请求参数直接回答，或从现有选项中选择一致的项。
 不得编造缺失信息、改变内容/比例/时长/模型/参考图、虚构图片来源或授权；不得同意付费、订阅、购买。
-若要求新素材、真人授权或任务未提供的必要信息，stop 并说明。
+reply 必须坚持 original_prompt 的内容，不得改写、扩写或补充画面。
+若上游说参考图不够、缺少图片，或提出由它自己准备、生成、补充、替换图片，必须 action=reply、category=missing_input，
+回复明确拒绝自行准备或生成图片，要求它严格按 original_prompt 和本次已上传的参考图直接生成，不要自行补图、换图或忽略参考图；这种情况不要 stop。
+若要求真人授权，或任务确实无法提供的必要信息，stop 并说明。
 wait：有明确受理、排队或生成中的证据时继续等待，不得再发生成请求。已完成的回复仅整理提示词、提供脚本或推荐其他工具时，说明未进入视频创作并 stop，不要空等。
 文字助手自称不能生成或建议购买会员时，不能据此认定账号额度或套餐状态；没有创作权限证据时 stop 并说明未进入视频创作。
 额度不足或套餐拒绝应换号，不要回复“确认”或劝升级；无法确定时 wait。reply 用中文，不超过80字。
@@ -348,6 +378,9 @@ def decision_reply(decision: dict, text: str) -> str | None:
     """把受约束判断交给现有调度器；原始回执始终进入错误记录。"""
     from generation_errors import AIAccountUnavailableError, UpstreamReplyError
     action = decision["action"]
+    if (action in {"reply", "stop"} and decision.get("category") in {"missing_input", "other"}
+            and requests_own_images(text)):
+        return SELF_IMAGE_REFUSAL
     if action in {"switch_account", "stop"}:
         category = DECISION_CATEGORIES[decision["category"]]
         detail = f"AI 判断：{decision['reason']}；上游原文：{text[:1000]}"

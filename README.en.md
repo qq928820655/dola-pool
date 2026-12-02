@@ -237,7 +237,7 @@ Set these in `dola.env` (one-command install), `.env`, or the environment. The f
 | `DOLA_DAILY_LIMIT` | `4` | Daily quota points per dola account |
 | `DOUBAO_DAILY_LIMIT` | `10` | 5-second credit units per Doubao personal account per day (5 s = 1, 10 s = 2, 15 s = 3) |
 | `DOUBAO_WEEKLY_LIMIT` | `2` | 5-second credit units per Doubao work account per rolling week (10 s / 15 s capped at 2) |
-| `DOLA_LIMIT_RESET_TZ` / `_HOUR` | `UTC` / `0` | When the daily quota resets |
+| `DOLA_LIMIT_RESET_TZ` / `_HOUR` | `Asia/Shanghai` / `0` | When the daily quota resets (Beijing midnight) |
 | `DOLA_TASK_DEADLINE` | `600` | Seconds a task may try after getting an account |
 | `DOLA_WORK_RETRY_SECONDS` | `1800` | Retry window in seconds for Work-mode jobs (15 s and 30 s on 2.0); each failed attempt costs 2 to 4 minutes, so it is longer than the task deadline |
 | `DOLA_MAX_QUEUE_WAIT_SECONDS` | `1800` | Maximum seconds to wait in the queue |

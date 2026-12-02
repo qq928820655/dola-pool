@@ -69,7 +69,7 @@ FAIL_STREAK_TO_ABNORMAL = 3   # 同号连续失败几次后进【异常】组（
 # ===== 账号分组（2026-09-23 大迭代）=====
 # 满额 = 剩余 == 每日上限（能出 1 条 2.0 / 2 条 2.5）；
 # 半额 = 2 ≤ 剩余 < 上限（只够 1 条 2.5）；
-# 冷却 = 剩余 ≤ 1（0 或 1 点一律如此，1 点是 2.0 用剩的碎片）→ 不参与派发，额度日重置（默认 UTC 0 点 = 北京 8 点）后自动回满额。
+# 冷却 = 剩余 ≤ 1（0 或 1 点一律如此，1 点是 2.0 用剩的碎片）→ 不参与派发，额度日重置（默认北京 0 点）后自动回满额。
 GROUP_FULL = "满额"
 GROUP_HALF = "半额"
 GROUP_COOLING = "冷却"
@@ -310,7 +310,7 @@ def _reset_tz():
 
 
 def quota_day_anchor(now: datetime | None = None) -> datetime:
-    """now 所属「额度日」的起点：当地 LIMIT_RESET_HOUR:00（默认日本时间 00:00）。"""
+    """now 所属「额度日」的起点：LIMIT_RESET_TZ 的 LIMIT_RESET_HOUR:00（默认北京 00:00）。"""
     now = now or datetime.now(_reset_tz())
     anchor = now.replace(hour=config.LIMIT_RESET_HOUR, minute=0, second=0, microsecond=0)
     if now < anchor:
@@ -341,8 +341,10 @@ def doubao_week_start_day() -> str:
 
 
 def reset_clock_text() -> str:
-    """「每天 UTC 0:00（北京时间 8:00）」：面板和报错里说清额度几点刷新。"""
+    """「每天北京时间 0:00」：面板和报错里说清额度几点刷新。"""
     anchor = quota_day_anchor()
+    if config.LIMIT_RESET_TZ == "Asia/Shanghai":
+        return f"每天北京时间 {anchor.hour}:00"
     beijing = anchor.astimezone(timezone(timedelta(hours=8)))
     return f"每天 {config.LIMIT_RESET_TZ} {anchor.hour}:00（北京时间 {beijing.hour}:00）"
 
@@ -574,6 +576,22 @@ class BrowserPool:
             self._conn.commit()
         return kind
 
+    def set_doubao_account_type(self, name: str, kind: str) -> str:
+        """人工指定豆包账号是工作号还是个人号；同时写进 cookie_state.json，刷新时不会被自动识别改回。"""
+        import doubao_account
+        if self.site_of(name) != sites.DOUBAO:
+            raise ValueError("只有豆包账号可以设置个人号/工作号")
+        kind = (kind or "").strip().lower()
+        if kind not in doubao_account.TYPES:
+            raise ValueError("账号类型只能是 work（工作号）或 personal（个人号）")
+        path = self.accounts_dir / name / "cookie_state.json"
+        if not path.exists():
+            raise ValueError("该账号缺少 cookie_state.json，无法保存账号类型")
+        doubao_account.remember(path, kind)
+        self._conn.execute("UPDATE accounts_meta SET doubao_account_type=? WHERE name=?", (kind, name))
+        self._conn.commit()
+        return kind
+
     def execution_mode_for(self, name: str, requested: str = "auto") -> str:
         """这个号实际用的执行方式。显式 chat / work 照办；auto 时豆包工作号走 work、其余走 chat。
 
@@ -601,10 +619,14 @@ class BrowserPool:
         ).fetchall()
         return [r["name"] for r in rows]
 
+    def _usage_day_for(self, account: str) -> str:
+        """额度日：全池统一按北京 0 点滚动（config.LIMIT_RESET_TZ）。"""
+        return usage_day()
+
     def used_today(self, account: str) -> int:
         row = self._conn.execute(
             "SELECT used FROM usage WHERE account=? AND day=?",
-            (account, usage_day()),
+            (account, self._usage_day_for(account)),
         ).fetchone()
         return row[0] if row else 0
 
@@ -633,7 +655,7 @@ class BrowserPool:
         self._conn.execute(
             "INSERT INTO usage(account, day, used) VALUES (?,?,?) "
             "ON CONFLICT(account, day) DO UPDATE SET used=used+?",
-            (account, usage_day(), cost, cost),
+            (account, self._usage_day_for(account), cost, cost),
         )
         self._conn.commit()
 
@@ -726,7 +748,7 @@ class BrowserPool:
         return sorted(rows, key=lambda a: rank.get(self._quota_group(a), len(allowed)))
 
     def _next_limit_reset(self) -> float:
-        """下一次每日额度刷新时间（默认日本时间次日 00:00）。"""
+        """下一次每日额度刷新时间（默认北京时间次日 00:00）。"""
         return next_quota_reset_at()
 
     def next_quota_reset_at(self) -> float:

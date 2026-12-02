@@ -1893,14 +1893,31 @@ def build_payload(
     prompt_text = build_prompt_text(prompt, ratio_value, duration) if video_ability else (prompt or "")
     messages: list[dict[str, Any]] = []
     if images or audios:
+        blocks = [build_attachment_block(images, audios)]
+        # 豆包网页把参考图和文字放在同一条消息里，视频创作智能体只从这条消息的附件里解析「图片N」。
+        # 拆成两条消息时附件消息的 parse_state 一直是 0，智能体会回「无法识别你上传的参考图资源」。
+        if SITE == "doubao":
+            blocks.append(build_text_block(prompt_text))
+            messages.append({
+                "local_message_id": attachment_msg_id,
+                "content_block": blocks,
+                "message_status": 0,
+            })
+        else:
+            messages.append({
+                "local_message_id": attachment_msg_id,
+                "content_block": blocks,
+                "message_status": 0,
+            })
+            messages.append({
+                "local_message_id": text_msg_id,
+                "content_block": [build_text_block(prompt_text)],
+                "message_status": 0,
+            })
+    else:
         messages.append({
-            "local_message_id": attachment_msg_id,
-            "content_block": [build_attachment_block(images, audios)],
-            "message_status": 0,
-        })
-    messages.append({
-        "local_message_id": text_msg_id,
-        "content_block": [build_text_block(prompt_text)],
+            "local_message_id": text_msg_id,
+            "content_block": [build_text_block(prompt_text)],
             "message_status": 0,
         })
     option: dict[str, Any] = {

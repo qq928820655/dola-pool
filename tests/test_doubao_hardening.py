@@ -110,11 +110,12 @@ def test_explicit_plain_video_question_is_confirmed_once_with_original_skill(mon
 
 @pytest.mark.parametrize("text", ["我给你写视频提示词，要开始吗？", "是否需要我生成视频提示词？",
                                   "我不能直接生成视频，要不要为你整理提示词？"])
-def test_plain_prompt_offer_never_submits_confirmation(monkeypatch, tmp_path, text):
+def test_plain_prompt_offer_gets_one_handoff_then_fails(monkeypatch, tmp_path, text):
+    """普通助手只给提示词时，先带视频技能重发一次确认；创作智能体仍不接手才判失败。"""
     dp = _FakeDP([(0, text, [], PLAIN)])
     with pytest.raises(VideoSkillUnavailableError):
         _gen(monkeypatch, tmp_path, dp)
-    assert not dp.replies and not dp.downloaded
+    assert dp.replies == ["确认生成"] and not dp.downloaded
 
 
 @pytest.mark.parametrize("text", ["是否直接生成视频？模型：Seedance 2.5", "是否生成10秒视频？",
