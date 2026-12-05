@@ -25,6 +25,22 @@ def test_host_header_fallback(monkeypatch):
         "https://pub.example/videos/a.mp4")
 
 
+def test_referer_fallback_when_host_is_local(monkeypatch):
+    """反向代理把 Host 改写成 127.0.0.1 时，用浏览器 Referer 的页面来源兜底。"""
+    monkeypatch.setattr(server.config, "PUBLIC_BASE", "http://127.0.0.1:8003")
+    req = _req({"host": "127.0.0.1:8003",
+                "referer": "https://panel.example/console?x=1"})
+    assert server._publicize_url("http://127.0.0.1:8003/videos/a.mp4", req) == (
+        "https://panel.example/videos/a.mp4")
+
+
+def test_origin_fallback_when_host_is_local(monkeypatch):
+    monkeypatch.setattr(server.config, "PUBLIC_BASE", "http://127.0.0.1:8003")
+    req = _req({"host": "127.0.0.1:8003", "origin": "https://panel.example"})
+    assert server._publicize_url("http://127.0.0.1:8003/videos/a.mp4", req) == (
+        "https://panel.example/videos/a.mp4")
+
+
 def test_public_base_config_wins(monkeypatch):
     monkeypatch.setattr(server.config, "PUBLIC_BASE", "https://pub.example/")
     req = _req({"host": "other.example"})
@@ -72,3 +88,4 @@ def test_admin_tasks_rewrites_local_video_url(monkeypatch):
     resp = asyncio.run(go())
     assert resp.status_code == 200
     assert resp.json()["tasks"][0]["video_url"] == "https://pub.example/videos/a.mp4"
+    assert resp.headers.get("cache-control") == "no-store"
