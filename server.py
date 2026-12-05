@@ -2367,6 +2367,42 @@ async def admin_update_cancel(x_admin_key: str | None = Header(default=None)):
 
 _UPSCALE_NAME = re.compile(r"^(?P<id>[A-Za-z0-9_]+)-(?P<target>1080p|2k|4k)$")
 _LOCAL_BASE = re.compile(r"//(127\.0\.0\.1|localhost|0\.0\.0\.0)[:/]")
+
+
+def _external_base(request: Request) -> str:
+    """返回给客户端的对外地址：显式配置了非本机 PUBLIC_BASE 就用它，否则按转发头/Host 推。
+
+    背景：预览环境通过反向代理访问，服务只监听 127.0.0.1；没配 DOLA_PUBLIC_BASE 时
+    config.PUBLIC_BASE 会退回 http://127.0.0.1:PORT，客户拿到的视频地址在外网打不开。
+    """
+    configured = (config.PUBLIC_BASE or "").rstrip("/")
+    if configured and not _LOCAL_BASE.search(configured + "/"):
+        return configured
+    proto = (request.headers.get("x-forwarded-proto") or
+             getattr(request.url, "scheme", "") or "http")
+    proto = proto.split(",")[0].strip() or "http"
+    host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or "")
+    host = host.split(",")[0].strip()
+    if host:
+        return f"{proto}://{host}"
+    return configured or f"http://127.0.0.1:{config.PORT}"
+
+
+def _publicize_url(url, request: Request):
+    """把本机地址（127.0.0.1/localhost/0.0.0.0）换成请求的对外地址；公网地址原样返回。"""
+    if not isinstance(url, str) or not url:
+        return url
+    if not _LOCAL_BASE.search(url):
+        return url
+    return re.sub(r"^https?://(?:127\.0\.0\.1|localhost|0\.0\.0\.0)(?::\d+)?",
+                  _external_base(request), url)
+
+
+def _publicize_videos(videos, request: Request):
+    if not isinstance(videos, list):
+        return videos
+    return [{**v, "video_url": _publicize_url(v.get("video_url"), request)}
+            if isinstance(v, dict) else v for v in videos]
 UPSCALE_SEM = asyncio.Semaphore(max(1, config.UPSCALE_CONCURRENCY))
 UPSCALING: set[str] = set()
 
@@ -2953,7 +2989,7 @@ async def admin_task_upscale(task_id: str, body: UpscaleRequest, x_admin_key: st
 
 
 @app.get("/v1/videos/{task_id}", response_model=TaskResponse)
-async def get_video(task_id: str, authorization: str | None = Header(default=None)):
+async def get_video(task_id: str, request: Request, authorization: str | None = Header(default=None)):
     client = _auth(authorization)
     row = store.get_for_client(task_id, client["api_key_hash"])
     if not row:
@@ -2961,11 +2997,12 @@ async def get_video(task_id: str, authorization: str | None = Header(default=Non
     status, video_url, video_url_hd = _client_video(row)
     return TaskResponse(
         id=row["id"], status=status, model=row["model"],
-        prompt=row["prompt"], video_url=video_url, error=row["error"], videos=_task_videos(row) or None,
+        prompt=row["prompt"], video_url=_publicize_url(video_url, request), error=row["error"],
+        videos=_publicize_videos(_task_videos(row), request) or None,
         **upstream_error.public_fields(row),
         progress=_progress_payload(status=status, created_at=row["created_at"],
                                    duration=row["duration"]),
-        video_url_hd=video_url_hd,
+        video_url_hd=_publicize_url(video_url_hd, request),
         resolution=row.get("requested_resolution"), upscale_note=_upscale_note(row),
         execution_mode=_task_mode(row),
         delivery_policy=row.get("delivery_policy") or None,
@@ -3228,7 +3265,8 @@ async def ark_create_task(body: dict, authorization: str | None = Header(default
     return {"id": resp.id, "status": resp.status}
 
 
-async def ark_get_task(task_id: str, authorization: str | None = Header(default=None)):
+async def ark_get_task(task_id: str, request: Request,
+                       authorization: str | None = Header(default=None)):
     """GET .../contents/generations/tasks/{id}：Ark 风格查询。"""
     client = _auth(authorization)
     row = store.get_for_client(task_id, client["api_key_hash"])
@@ -3243,9 +3281,9 @@ async def ark_get_task(task_id: str, authorization: str | None = Header(default=
         "updated_at": int(row.get("updated_at") or row["created_at"]),
     }
     if status == "completed" and video_url:
-        result["content"] = {"video_url": video_url}
+        result["content"] = {"video_url": _publicize_url(video_url, request)}
     if _task_videos(row):
-        result["videos"] = _task_videos(row)
+        result["videos"] = _publicize_videos(_task_videos(row), request)
     if row.get("error"):
         result["error"] = row["error"]
     result.update(upstream_error.public_fields(row))
@@ -4371,7 +4409,7 @@ async def admin_work_task_recover(task_id: str, x_admin_key: str | None = Header
 
 
 @app.get("/api/admin/test-gen/{task_id}")
-async def admin_test_gen_status(task_id: str,
+async def admin_test_gen_status(task_id: str, request: Request,
                                 x_admin_key: str | None = Header(default=None)):
     _admin_auth(x_admin_key)
     job = TEST_JOBS.get(task_id)
@@ -4386,6 +4424,14 @@ async def admin_test_gen_status(task_id: str,
                    "watermark_status": row.get("watermark_status"),
                    "watermark_reason": row.get("watermark_reason"),
                    "recovered": True, "videos": _task_videos(row)})
+    job = dict(job)
+    result = job.get("result")
+    if isinstance(result, dict):
+        result = dict(result)
+        result["video_url"] = _publicize_url(result.get("video_url"), request)
+        if result.get("videos"):
+            result["videos"] = _publicize_videos(result["videos"], request)
+        job["result"] = result
     return _sanitize_test_job(job)
 
 
@@ -5073,7 +5119,7 @@ async def admin_runtime_settings_save(body: RuntimeSettingsPatch, x_admin_key: s
 
 
 @app.get("/api/admin/tasks")
-async def admin_tasks(limit: int | None = None, q: str = "", x_admin_key: str | None = Header(default=None)):
+async def admin_tasks(request: Request, limit: int | None = None, q: str = "", x_admin_key: str | None = Header(default=None)):
     _admin_auth(x_admin_key)
     # 默认条数在面板「设置 → 运行参数」里改；q：面板搜索，查整个历史，至少 200 条
     if limit is None:
@@ -5081,6 +5127,14 @@ async def admin_tasks(limit: int | None = None, q: str = "", x_admin_key: str | 
     limit = min(max(limit, 1), 1000)
     tasks = store.search_tasks(q, limit) if q.strip() else store.recent_tasks(limit)
     for t in tasks:
+        t["video_url"] = _publicize_url(t.get("video_url"), request)
+        if t.get("work_video_results"):
+            try:
+                t["work_video_results"] = json.dumps(
+                    _publicize_videos(json.loads(t["work_video_results"]), request),
+                    ensure_ascii=False)
+            except (TypeError, ValueError):
+                pass
         # 任务列表显示实际账号所属站点。历史任务里模型名可能仍是 seedance-*，
         # 仅看模型前缀会把豆包 Cookie 任务误标成 dola。
         account = str(t.get("account") or "").strip()
@@ -5092,7 +5146,7 @@ async def admin_tasks(limit: int | None = None, q: str = "", x_admin_key: str | 
         else:
             task_site = ""
         t["site"] = task_site if task_site in (sites.DOLA, sites.DOUBAO) else sites.site_for_model(t.get("model"))
-        t["upscale_public_url"] = _upscale_public_url(t)
+        t["upscale_public_url"] = _publicize_url(_upscale_public_url(t), request)
         t["mode"] = _task_mode(t)
         t["retry_block"] = _retry_block(t) if t.get("status") == "failed" else ""
         _sanitize_task_public(t)   # 剔除签名直链、vid、续签元数据与本地路径
@@ -5106,7 +5160,8 @@ async def admin_tasks(limit: int | None = None, q: str = "", x_admin_key: str | 
 
 
 @app.get("/api/admin/videos")
-async def admin_videos(limit: int | None = None, q: str = "", x_admin_key: str | None = Header(default=None)):
+async def admin_videos(request: Request, limit: int | None = None, q: str = "",
+                       x_admin_key: str | None = Header(default=None)):
     """视频管理：最近 N 个已完成任务 + 文件元数据（老任务按需从磁盘补大小）。q：搜索整个历史。"""
     _admin_auth(x_admin_key)
     if limit is None:
@@ -5118,11 +5173,19 @@ async def admin_videos(limit: int | None = None, q: str = "", x_admin_key: str |
         if r.get("status") != "completed":
             continue
         item = dict(r)
+        item["video_url"] = _publicize_url(item.get("video_url"), request)
+        if item.get("work_video_results"):
+            try:
+                item["work_video_results"] = json.dumps(
+                    _publicize_videos(json.loads(item["work_video_results"]), request),
+                    ensure_ascii=False)
+            except (TypeError, ValueError):
+                pass
         if item.get("video_url"):
             local = Path(config.DOWNLOAD_DIR) / Path(item["video_url"]).name
         else:
             local = None
-        item["upscale_public_url"] = _upscale_public_url(item)
+        item["upscale_public_url"] = _publicize_url(_upscale_public_url(item), request)
         if item.get("storage_url"):
             item["file_exists"] = True
             item["file_size"] = item.get("video_size")
