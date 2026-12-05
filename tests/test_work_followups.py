@@ -268,7 +268,8 @@ def test_account_test_persists_conversation_and_recovers_without_resubmission(tm
             await asyncio.sleep(.01)
             if server.store.get("test_late")["status"] == "completed":
                 break
-        job = await server.admin_test_gen_status("test_late", None)
+        req = SimpleNamespace(headers={}, url=SimpleNamespace(scheme="http"))
+        job = await server.admin_test_gen_status("test_late", req, x_admin_key=None)
         assert job["status"] == "done" and job["result"]["recovered"]
         assert not job["error"]
     _run(check())
