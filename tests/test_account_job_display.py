@@ -3,6 +3,7 @@ import re
 import shutil
 import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -245,7 +246,9 @@ def test_admin_task_source_comes_from_account_site(tmp_path, monkeypatch):
     loop = asyncio.new_event_loop()
     asyncio.set_event_loop(loop)
     try:
-        response = loop.run_until_complete(server.admin_tasks(limit=50, q="", x_admin_key="test"))
+        req = SimpleNamespace(headers={}, url=SimpleNamespace(scheme="http"))
+        response = loop.run_until_complete(
+            server.admin_tasks(request=req, limit=50, q="", x_admin_key="test"))
     finally:
         loop.close()
         asyncio.set_event_loop(asyncio.new_event_loop())
