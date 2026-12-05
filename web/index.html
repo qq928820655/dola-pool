@@ -1071,7 +1071,7 @@ function api(path,opts={}){
   const work=(async()=>{
     if(write)requestStatus(1);
     try{
-      const r=await fetch(path,{method,headers:{'Content-Type':'application/json','X-Admin-Key':adminKey,...(opts.headers||{})},body:opts.body?JSON.stringify(opts.body):undefined});
+      const r=await fetch(path,{method,cache:'no-store',headers:{'Content-Type':'application/json','X-Admin-Key':adminKey,...(opts.headers||{})},body:opts.body?JSON.stringify(opts.body):undefined});
       if(r.status===401){if(!opts.quiet401)showLogin();throw new Error('unauthorized');}
       const text=await r.text();
       let data={};try{data=text?JSON.parse(text):{};}catch(e){}

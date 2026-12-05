@@ -117,6 +117,15 @@ app.add_middleware(
 # 面板列表接口很大，跨洋访问先压缩（只压文本类响应，视频与 Range 请求不动）
 app.add_middleware(GzipTextMiddleware)
 
+
+@app.middleware("http")
+async def _no_store_api(request: Request, call_next):
+    """管理/客户 API 一律不缓存：视频地址会随对外域名变化，缓存旧响应会继续返回 127.0.0.1。"""
+    response = await call_next(request)
+    if request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
 store = TaskStore(config.DB_PATH)
 pool = BrowserPool(max_concurrency=store.get_global_concurrency(config.MAX_CONCURRENCY))
 
@@ -2201,11 +2210,26 @@ def _external_base(request: Request) -> str:
     proto = (request.headers.get("x-forwarded-proto") or
              getattr(request.url, "scheme", "") or "http")
     proto = proto.split(",")[0].strip() or "http"
-    host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or "")
-    host = host.split(",")[0].strip()
-    if host:
-        return f"{proto}://{host}"
-    return configured or f"http://127.0.0.1:{config.PORT}"
+    hosts = []
+    for name in ("x-forwarded-host", "host"):
+        val = request.headers.get(name)
+        if val:
+            hosts.append(val.split(",")[0].strip())
+    for host in hosts:
+        if host and not _LOCAL_BASE.search(f"//{host}/"):
+            return f"{proto}://{host}"
+    # 反向代理把 Host/X-Forwarded-Host 改写成上游本机地址时，用浏览器同源请求
+    # 自带的 Origin/Referer 兜底（两者都是面板页面自身的对外来源）。
+    for name in ("origin", "referer"):
+        m = re.match(r"^(https?)://([^/]+)", (request.headers.get(name) or "").strip())
+        if m and not _LOCAL_BASE.search(f"//{m.group(2)}/"):
+            return m.group(0)
+    if hosts:
+        return f"{proto}://{hosts[0]}"
+    base = configured or f"http://127.0.0.1:{config.PORT}"
+    print(f"[public-base] 无法推导对外地址，仍返回本机地址 {base}；"
+          f"请设置 DOLA_PUBLIC_BASE 或在反向代理透传 Host/X-Forwarded-Host", flush=True)
+    return base
 
 
 def _publicize_url(url, request: Request):
