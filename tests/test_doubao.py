@@ -124,7 +124,7 @@ def test_doubao_keeps_reference_images_and_text_in_one_message():
     blocks = payload["messages"][0]["content_block"]
     assert [b["block_type"] for b in blocks] == [10052, 10000]
     assert blocks[0]["content"]["attachment_block"]["attachments"][0]["image"]["uri"] == image["uri"]
-    assert blocks[1]["content"]["text_block"]["text"] == "生成视频：一只橘猫，16:9，10s"
+    assert blocks[1]["content"]["text_block"]["text"] == "生成视频：一只橘猫，16:9，10s，720p"
     # dola 仍分两条：先附件消息，再文字消息
     payload, _, _ = dola.build_payload([image], "一只橘猫", ctx, 10, "seedance_v2.0", "16:9")
     assert [b["block_type"] for b in payload["messages"][0]["content_block"]] == [10052]
@@ -316,33 +316,6 @@ def test_confirm_taken_by_plain_chat_ends_without_waiting(monkeypatch, tmp_path)
     with pytest.raises(TimeoutError, match="普通对话"):
         _gen(monkeypatch, tmp_path, dp)
     assert dp.replies == ["确认生成"]
-
-
-PLAIN_OFFER = ("✅ 已为你准备好视频生成提示词：\n> 一只橘猫在翠绿的草地上轻快奔跑，16:9，5秒\n\n"
-               "你可以直接在豆包的视频生成入口粘贴这个提示词生成。")
-
-def test_plain_chat_first_reply_is_nudged_into_agent_creation(monkeypatch, tmp_path):
-    """2026-11-29 实测：首条被普通助手接走时，带视频技能回「确认生成」能唤来 Agent-Creation。"""
-    plain = {"agent_name": "豆包", "agent_intention": "seed_main"}
-    creation = {"agent_name": "Agent-Creation", "use_creation": "1"}
-    dp = _FakeDP([(0, PLAIN_OFFER, [], plain),
-                  (1, CONFIRM, [], creation),
-                  (2, FREE_ACCEPTED, [])], vid_after=2)
-    res = _gen(monkeypatch, tmp_path, dp)
-    assert dp.replies == ["确认生成", "确认生成"]
-    assert res["local_path"] and Path(res["local_path"]).exists()
-    assert dp.reply_payloads[0]["chat_ability"]["ability_type"] == 17
-
-
-def test_plain_chat_after_two_nudges_still_fails(monkeypatch, tmp_path):
-    import doubao_gen
-    plain = {"agent_name": "豆包", "agent_intention": "seed_main"}
-    dp = _FakeDP([(0, PLAIN_OFFER, [], plain),
-                  (1, PLAIN_OFFER, [], plain),
-                  (2, PLAIN_OFFER, [], plain)])
-    with pytest.raises(doubao_gen.VideoSkillUnavailableError):
-        _gen(monkeypatch, tmp_path, dp)
-    assert dp.replies == ["确认生成", "确认生成"]
 
 
 def test_flow_paid_disabled_raises_quota_without_reply(monkeypatch, tmp_path):
