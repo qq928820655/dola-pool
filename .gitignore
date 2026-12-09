@@ -40,6 +40,7 @@ __pycache__/
 # start-local.ps1 / start-local.sh 放在项目目录里的浏览器内核和 pip 缓存
 /.browsers/
 /.cache/
+/.cloakbrowser/
 *.pyc
 
 # --- deployment secrets / local backups (added locally) ---
