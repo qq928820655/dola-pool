@@ -835,9 +835,7 @@ def generate_doubao_video(
         chain: Any = None
         vid = ""
         reference_error = ""
-        handoff_nudges = 0
-        handoff_engaged = False
-        handoff_empty_polls = 0
+        plain_seen: set[int] = set()
         failure_seen: tuple = (None, 0)
         creation_confirmation = False
         video_pushed = False      # 已要求普通助手直接生成视频
@@ -856,9 +854,6 @@ def generate_doubao_video(
                     time.sleep(poll)
                     continue
                 msgs = _messages(chain)
-                new_bot = any(m["bot"] and m["index"] not in handled for m in msgs)
-                if any(m["bot"] and (m["creation"] or m["generating"]) for m in msgs):
-                    handoff_engaged = True
                 diagnostic = next((m["upstream_error"] for m in reversed(msgs) if m["bot"]), {})
                 was_accepted = accepted
                 accepted = accepted or any(m["bot"] and (m["generating"] or
@@ -898,16 +893,6 @@ def generate_doubao_video(
                     _emit_note_text(on_poll, "豆包：参考图未被使用，只读取回已受理任务，不再确认或补做")
                     time.sleep(poll)
                     continue
-                # 已经带视频技能重发确认，但创作智能体迟迟没接手：别空等到任务超时。
-                if handoff_nudges and not handoff_engaged and not accepted and not new_bot:
-                    handoff_empty_polls += 1
-                    if handoff_empty_polls >= 2:
-                        raise VideoSkillUnavailableError(
-                            f"{account} 豆包由普通对话助手回复，带视频技能重发确认后仍未进入视频创作")
-                    time.sleep(min(poll, 3))
-                    continue
-                if new_bot:
-                    handoff_empty_polls = 0
                 latest = next((m for m in reversed(msgs) if m["bot"]), None)
                 if latest and latest["index"] <= max((m["index"] for m in msgs if not m["bot"]), default=-1):
                     latest = None
@@ -1004,18 +989,11 @@ def generate_doubao_video(
                             responder.note(text, CONFIRM_REPLY)
                             _emit_note_text(on_poll, "豆包：已确认视频创作，等待创作回执")
                             continue
-                        # 首条请求被普通对话助手接走时，视频创作智能体没拿到这条请求。
-                        # 2026-11-29 实测：在同一会话里带「视频生成」技能回一句「确认生成」，
-                        # 同一个号的 Agent-Creation 就会接手（再要求确认参数），不用换号。
-                        # 给两次机会；仍是普通对话才判「视频技能未生效」。
-                        if handoff_nudges < 2:
-                            handoff_nudges += 1
-                            _emit_note_text(
-                                on_poll,
-                                f"豆包：首条被普通助手接走，已带视频技能重发确认（{handoff_nudges}/2）")
-                            _reply(dp, session, ctx, headers, conversation_id,
-                                   model=upstream_model, duration=duration, ratio=ratio)
-                            continue
+                        # A completed answer offering only text has no active video task. Give
+                        # a handoff one extra read, then temporarily pause this account.
+                        if m["index"] not in plain_seen:
+                            plain_seen.add(m["index"])
+                            handled.discard(m["index"])
                         # 只给了提示词（常追问要不要再优化 / 补负面提示词）：明确要求直接生成，只要求一次
                         if offers_only_prompt(text) and not video_pushed:
                             push = dola_responder.direct_video_reply(ratio, duration, len(images))

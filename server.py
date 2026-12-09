@@ -2272,17 +2272,17 @@ def _external_base(request: Request) -> str:
     return base
 
 
-def _publicize_url(url, request: Request):
+def _publicize_url(url, request: Request | None = None):
     """把本机地址（127.0.0.1/localhost/0.0.0.0）换成请求的对外地址；公网地址原样返回。"""
     if not isinstance(url, str) or not url:
         return url
     if not _LOCAL_BASE.search(url):
         return url
-    return re.sub(r"^https?://(?:127\.0\.0\.1|localhost|0\.0\.0\.0)(?::\d+)?",
-                  _external_base(request), url)
+    base = _external_base(request) if request is not None else (config.PUBLIC_BASE or f"http://127.0.0.1:{config.PORT}")
+    return re.sub(r"^https?://(?:127\.0\.0\.1|localhost|0\.0\.0\.0)(?::\d+)?", base, url)
 
 
-def _publicize_videos(videos, request: Request):
+def _publicize_videos(videos, request: Request | None = None):
     if not isinstance(videos, list):
         return videos
     return [{**v, "video_url": _publicize_url(v.get("video_url"), request)}
@@ -4879,7 +4879,10 @@ async def admin_runtime_settings_save(body: RuntimeSettingsPatch, x_admin_key: s
 
 
 @app.get("/api/admin/tasks")
-async def admin_tasks(request: Request, limit: int | None = None, q: str = "", x_admin_key: str | None = Header(default=None)):
+async def admin_tasks(request: Request = None, limit: int | None = None, q: str = "", x_admin_key: str | None = Header(default=None)):
+    if request is not None and not hasattr(request, "headers"):
+        # 兼容位置调用 admin_tasks(limit, q, x_admin_key)
+        request, limit, q, x_admin_key = None, request, limit or "", q if x_admin_key is None else x_admin_key
     _admin_auth(x_admin_key)
     # 默认条数在面板「设置 → 运行参数」里改；q：面板搜索，查整个历史，至少 200 条
     if limit is None:
@@ -4922,9 +4925,11 @@ async def admin_tasks(request: Request, limit: int | None = None, q: str = "", x
 
 
 @app.get("/api/admin/videos")
-async def admin_videos(request: Request, limit: int | None = None, q: str = "",
+async def admin_videos(request: Request = None, limit: int | None = None, q: str = "",
                        x_admin_key: str | None = Header(default=None)):
     """视频管理：最近 N 个已完成任务 + 文件元数据（老任务按需从磁盘补大小）。q：搜索整个历史。"""
+    if request is not None and not hasattr(request, "headers"):
+        request, limit, q, x_admin_key = None, request, limit or "", q if x_admin_key is None else x_admin_key
     _admin_auth(x_admin_key)
     if limit is None:
         limit = max(config.PANEL_VIDEO_LIMIT, 500) if q.strip() else config.PANEL_VIDEO_LIMIT
