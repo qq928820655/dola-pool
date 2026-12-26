@@ -10,7 +10,7 @@ import requests
 import config
 from dola_pool.generation import doubao_gen as g
 from dola_pool.dialogue.generation_errors import UpstreamReplyError, VideoSkillUnavailableError, WorkVideoMismatchError
-from test_doubao import FREE_ACCEPTED, _FakeDP, _gen, _pool, _run, _stubs
+from test_doubao import FREE_ACCEPTED, _FakeDP, _gen, _pool, _run, _stubs, assert_video_skill_resubmit
 
 
 PLAIN = {"agent_name": "豆包", "agent_intention": "seed_main"}
@@ -118,7 +118,10 @@ def test_plain_prompt_offer_never_submits_confirmation(monkeypatch, tmp_path, te
     refused = "不能直接生成视频" in text
     assert len(dp.replies) == 1 and not dp.downloaded
     assert "确认生成" not in dp.replies
-    assert dp.replies[0].startswith("请直接调用视频生成功能" if refused else "不需要提示词")
+    if refused:
+        assert dp.replies[0].startswith("请直接调用视频生成功能")
+    else:
+        assert_video_skill_resubmit(dp)
 
 
 @pytest.mark.parametrize("text", ["是否直接生成视频？模型：Seedance 2.5", "是否生成10秒视频？",

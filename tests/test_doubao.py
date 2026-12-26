@@ -298,6 +298,13 @@ def assert_web_followup(dp, i=0):
     assert json.loads(payload["ext"]["general_task_param"])["server_do_compare"] is True
 
 
+def assert_video_skill_resubmit(dp, i=0):
+    """普通对话误接单后，在原会话重发原请求并带上视频技能（chat_ability）。"""
+    payload = dp.reply_payloads[i]
+    assert payload["chat_ability"]["ability_type"] == 17
+    assert dp.replies[i].startswith("生成视频：")
+
+
 def test_confirm_reply_is_sent_like_the_web_input_box(monkeypatch, tmp_path):
     # 2026-11-27/30：带技能参数的「确认生成」被当成新的创作提交，只看这一轮的附件 →「未检测到图1」；
     # 手动网页回的「确认生成」不带技能，接着用首条的参考图出片。

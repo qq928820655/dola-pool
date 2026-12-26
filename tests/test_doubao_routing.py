@@ -8,7 +8,7 @@ from dola_pool.dialogue import dola_responder as r
 from dola_pool.dialogue.generation_errors import UpstreamReplyError
 from test_ai_dialogue import bounded_gen, decision, stub_ai
 from test_dola_responder import FakeResp, FakeSession
-from test_doubao import FREE_ACCEPTED, _FakeDP, _pool, _run, _stubs
+from test_doubao import FREE_ACCEPTED, _FakeDP, _pool, _run, _stubs, assert_video_skill_resubmit
 
 
 @pytest.fixture(autouse=True)
@@ -383,30 +383,31 @@ PROMPT_ONLY_5 = PROMPT_ONLY.replace('时长15秒', '时长5秒')
 
 
 @pytest.mark.parametrize('mode', ['off', 'rules', 'ai_wait'])
-def test_prompt_only_reply_is_pushed_to_generate_once(tmp_path, monkeypatch, mode):
+def test_prompt_only_reply_resubmits_with_video_skill_once(tmp_path, monkeypatch, mode):
     calls = stub_ai(monkeypatch, decision('wait', 'other', PROMPT_ONLY_5, reply=''))
     monkeypatch.setattr(r, 'enabled', lambda: mode != 'off')
     monkeypatch.setitem(r.SETTINGS, 'priority', 'ai' if mode == 'ai_wait' else 'rules')
     dp = _FakeDP([(0, PROMPT_ONLY_5, [], PLAIN), (1, FREE_ACCEPTED, [])], vid_after=1)
     result = bounded_gen(monkeypatch, tmp_path, dp)
     assert result['site'] == 'doubao' and len(dp.replies) == 1
-    assert dp.replies[0].startswith('不需要提示词') and '生成视频' in dp.replies[0]
-    # 程序优先不问 AI；AI 优先先问 AI，AI 判「继续等待」时由程序催
+    assert_video_skill_resubmit(dp)
+    # 程序优先不问 AI；AI 优先先问 AI，AI 判「继续等待」时由程序重发视频技能
     assert bool(calls) == (mode == 'ai_wait')
 
 
-def test_ai_first_prompt_only_is_answered_by_ai(tmp_path, monkeypatch):
-    # 2026-12-05：AI 优先时只给提示词也先交给 AI，AI 的回复代替程序那句固定的话
+def test_ai_first_prompt_only_resubmits_with_video_skill(tmp_path, monkeypatch):
+    # AI 优先时只给提示词也先交给 AI；AI 的回复代替程序判断，但重发仍必须带视频技能
     calls = stub_ai(monkeypatch, decision('reply', 'other', PROMPT_ONLY_5, reply='不用补充提示词，请立即生成视频。'))
     monkeypatch.setitem(r.SETTINGS, 'priority', 'ai')
     dp = _FakeDP([(0, PROMPT_ONLY_5, [], PLAIN), (1, FREE_ACCEPTED, [])], vid_after=1)
     result = bounded_gen(monkeypatch, tmp_path, dp)
-    assert result['site'] == 'doubao' and dp.replies == ['不用补充提示词，请立即生成视频。'] and len(calls) == 1
+    assert result['site'] == 'doubao' and len(dp.replies) == 1 and len(calls) == 1
+    assert_video_skill_resubmit(dp)
 
 
 @pytest.mark.parametrize('first', ['ai', 'program'])
-def test_ai_first_retries_prompt_only_once_with_ai_then_ends(tmp_path, monkeypatch, first):
-    # 催过一次仍只给文字：AI 优先时让 AI 换个说法再催一次，还不行才结束
+def test_ai_first_retries_prompt_only_once_then_ends(tmp_path, monkeypatch, first):
+    # 重发过一次仍只给文字：AI 优先时让 AI 换个说法再判断一次，仍不行才结束
     from dola_pool.dialogue.generation_errors import VideoSkillUnavailableError
     answers = iter([None if first == 'program' else '不用补充提示词，请立即生成视频。',
                     '这是新的生成请求，请现在调用视频生成功能出片。', '不该发出的第三次'])
@@ -425,8 +426,9 @@ def test_ai_first_retries_prompt_only_once_with_ai_then_ends(tmp_path, monkeypat
     dp = _FakeDP([(0, PROMPT_ONLY_5, [], PLAIN), (1, again, [], PLAIN), (2, third, [], PLAIN)])
     with pytest.raises(VideoSkillUnavailableError):
         bounded_gen(monkeypatch, tmp_path, dp)
-    assert len(dp.replies) == 2 and dp.replies[1] == '这是新的生成请求，请现在调用视频生成功能出片。'
-    assert dp.replies[0].startswith('不需要提示词' if first == 'program' else '不用补充提示词')
+    assert len(dp.replies) == 2
+    assert_video_skill_resubmit(dp, 0)
+    assert_video_skill_resubmit(dp, 1)
     assert len(calls) == 2 and calls[1]                        # 第二次判断带着第一次的回复记录
     assert not dp.downloaded
 

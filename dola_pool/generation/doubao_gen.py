@@ -581,6 +581,28 @@ def _reply(dp, session, ctx, headers, conversation_id: str, text: str = CONFIRM_
     return result
 
 
+def _resubmit_video_skill(dp, session, ctx, headers, conversation_id: str, *, prompt: str,
+                          images: list | None, model: str, duration: int, ratio: str | None):
+    """普通对话助手误接单后，在原会话重发原请求并带上视频技能。
+
+    2026-12-26 实测：普通助手只给提示词后，用纯文字催「直接生成视频」仍由普通助手回复；
+    在同一会话重发原提示词 + 参考图 + chat_ability（video_ability=True）会进入 Agent-Creation
+    并返回参数确认，随后按原确认流程即可出片。
+    """
+    try:
+        chain = dp.fetch_single_chain(session, ctx, conversation_id)
+    except Exception as exc:
+        raise TimeoutError(f"豆包重发视频技能前读取原会话失败（{type(exc).__name__}），保留原会话核对，未重复提交") from None
+    result = dp.submit_chat_completion(
+        session, ctx, headers, images=list(images or []), audios=[], prompt=prompt,
+        duration=duration, model=model, ratio=ratio, timeout_sec=180, video_ability=True,
+        conversation_id=conversation_id, section_id=dp.find_latest_section_id(chain) or "",
+        last_message_index=dp.find_latest_message_index(chain))
+    if getattr(result, "error", ""):
+        raise TimeoutError("豆包重发视频技能未取得有效回执，保留原会话核对，未重复提交")
+    return result
+
+
 def _confirm_authorization(dp, session, ctx, headers, conversation_id: str, msgs: list[dict], card: dict, *,
                            authorized: bool, model: str, duration: int, ratio: str | None,
                            images: list | None = None):
@@ -1195,15 +1217,22 @@ def generate_doubao_video(
                                     f"上游原文：{text[:1000]}")
                             reply = dola_responder.decision_reply(decision, text)   # 换号 / 结束在这里抛出
                             if reply:
-                                _reply(dp, session, ctx, headers, conversation_id, text=reply,
-                                       model=upstream_model, duration=duration, ratio=ratio)
                                 if plain_chat_reply(m) and (video_pushed or offers_only_prompt(text)):
-                                    # 只给提示词：AI 代替程序催直接生成；催过仍只给文字时 AI 换个说法再催一次
+                                    # 只给提示词：AI 不能替代视频技能，改为原会话重发原请求并带上视频技能；
+                                    # 催过仍只给文字时 AI 换个说法再判断一次
+                                    _resubmit_video_skill(dp, session, ctx, headers, conversation_id,
+                                                          prompt=prompt, images=images,
+                                                          model=upstream_model, duration=duration, ratio=ratio)
                                     video_pushed = True
                                     plain_pushes += 1
-                                elif plain_chat_reply(m):
-                                    creation_confirmation = True
-                                _emit_note_text(on_poll, f"豆包：已 AI 代答：{reply}")
+                                    responder.note(text, reply)
+                                    _emit_note_text(on_poll, "豆包：普通对话只给了提示词，已在原会话重发视频技能请求")
+                                else:
+                                    _reply(dp, session, ctx, headers, conversation_id, text=reply,
+                                           model=upstream_model, duration=duration, ratio=ratio)
+                                    if plain_chat_reply(m):
+                                        creation_confirmation = True
+                                    _emit_note_text(on_poll, f"豆包：已 AI 代答：{reply}")
                                 continue
                         elif not decision and responder.last_error:
                             _emit_note_text(on_poll, f"豆包：AI 判断失败（{responder.last_error[:80]}），改用程序规则")
@@ -1241,15 +1270,16 @@ def generate_doubao_video(
                         if m["index"] not in plain_seen:
                             plain_seen.add(m["index"])
                             handled.discard(m["index"])
-                        # 只给了提示词（常追问要不要再优化 / 补负面提示词）：明确要求直接生成，只要求一次
+                        # 只给了提示词（常追问要不要再优化 / 补负面提示词）：在原会话重发原请求并带上视频技能，只重发一次
                         if offers_only_prompt(text) and not video_pushed:
                             push = dola_responder.direct_video_reply(ratio, duration, len(images))
-                            _reply(dp, session, ctx, headers, conversation_id, text=push,
-                                   model=upstream_model, duration=duration, ratio=ratio)
+                            _resubmit_video_skill(dp, session, ctx, headers, conversation_id,
+                                                  prompt=prompt, images=images,
+                                                  model=upstream_model, duration=duration, ratio=ratio)
                             video_pushed = True
                             plain_pushes += 1
                             responder.note(text, push)
-                            _emit_note_text(on_poll, f"豆包：普通对话只给了提示词，已要求直接生成视频：{push}")
+                            _emit_note_text(on_poll, "豆包：普通对话只给了提示词，已在原会话重发视频技能请求")
                             continue
                         if video_pushed:
                             raise VideoSkillUnavailableError(
