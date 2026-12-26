@@ -19,7 +19,7 @@ def _stubs():
 
     # video_worker_ui
     v = _mod("video_worker_ui")
-    for exc in ("AccountLimitedError", "CreditInsufficientError", "LoginExpiredError", "RiskControlError", "SendFailedError"):
+    for exc in ("AccountLimitedError", "CreditInsufficientError", "LoginExpiredError", "RiskControlError", "SendFailedError", "SubmissionUnconfirmedError"):
         setattr(v, exc, type(exc, (Exception,), {}))
     async def _g(*_a, **_k):
         raise RuntimeError("stub")

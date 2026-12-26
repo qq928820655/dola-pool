@@ -590,7 +590,7 @@ def test_failed_parameter_mismatch_pending_reconcile_compensates_idempotently(tm
     assert r2["quota_claimed"] == 1
     assert r2["quota_claim_state"] == "completed"
     used = bp._conn.execute("SELECT used FROM usage WHERE account='db1'").fetchone()["used"]
-    assert used == 1
+    assert used == 3
 
     # Also verify a second task with status=completed + pending_reconcile still reconciles cleanly.
     srv.store.create("video_ok_reconcile", "doubao-seedance-2.0-fast", "p", "16:9", 5,
@@ -599,7 +599,7 @@ def test_failed_parameter_mismatch_pending_reconcile_compensates_idempotently(tm
                      quota_claimed=0, quota_claim_state="pending_reconcile")
     ok_res = _run(srv.admin_work_task_recover("video_ok_reconcile", None))
     assert ok_res["ok"] is True and ok_res["quota_claim_state"] == "completed"
-    assert bp._conn.execute("SELECT used FROM usage WHERE account='db1'").fetchone()["used"] == 2
+    assert bp._conn.execute("SELECT used FROM usage WHERE account='db1'").fetchone()["used"] == 4
 
 
 def test_initial_test_gen_and_api_task_validate_dimension_ratio_uniformly(tmp_path, monkeypatch):

@@ -32,7 +32,8 @@ def _stubs():
     sys.modules.setdefault("patchright.async_api", pa)
     v = types.ModuleType("dola_pool.automation.video_worker_ui")
     for exc in ("AccountLimitedError", "CreditInsufficientError",
-                "LoginExpiredError", "RiskControlError", "SendFailedError"):
+                "LoginExpiredError", "RiskControlError", "SendFailedError",
+                "SubmissionUnconfirmedError"):
         setattr(v, exc, type(exc, (Exception,), {}))
     v.generate_video = _no
     v.resume_video = _no

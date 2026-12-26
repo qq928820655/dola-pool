@@ -20,7 +20,8 @@ import pytest
 def _stubs():
     v = types.ModuleType("dola_pool.automation.video_worker_ui")
     for exc in ("AccountLimitedError", "CreditInsufficientError",
-                "LoginExpiredError", "RiskControlError", "SendFailedError"):
+                "LoginExpiredError", "RiskControlError", "SendFailedError",
+                "SubmissionUnconfirmedError"):
         setattr(v, exc, type(exc, (Exception,), {}))
 
     async def _g(*_a, **_k):

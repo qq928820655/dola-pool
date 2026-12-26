@@ -92,7 +92,7 @@ def test_prune_downloads_drops_oldest(tmp_path, monkeypatch):
     sys.modules.setdefault("patchright.async_api", pa)
 
     v = types.ModuleType("dola_pool.automation.video_worker_ui")
-    for exc in ("AccountLimitedError", "CreditInsufficientError", "LoginExpiredError", "RiskControlError", "SendFailedError"):
+    for exc in ("AccountLimitedError", "CreditInsufficientError", "LoginExpiredError", "RiskControlError", "SendFailedError", "SubmissionUnconfirmedError"):
         setattr(v, exc, type(exc, (Exception,), {}))
     v.generate_video = _no_playwright
     v.resume_video = _no_playwright

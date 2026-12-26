@@ -18,7 +18,8 @@ def _stubs():
     """与 test_concurrency / test_quota_reset 同一套桩，避免依赖 patchright 与真实上游。"""
     v = types.ModuleType("dola_pool.automation.video_worker_ui")
     for exc in ("AccountLimitedError", "CreditInsufficientError",
-                "LoginExpiredError", "RiskControlError", "SendFailedError"):
+                "LoginExpiredError", "RiskControlError", "SendFailedError",
+                "SubmissionUnconfirmedError"):
         setattr(v, exc, type(exc, (Exception,), {}))
 
     async def _gen(*_a, **_k):
